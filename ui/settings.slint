@@ -51,6 +51,21 @@ export global Settings {
     callback open-crash-log;
 }
 
+// New versions of the app
+export global Updates {
+    // The newer version, or nothing
+    in property <string> version;
+    in property <string> status;
+    in property <bool> checking;
+    in property <bool> downloading;
+    in property <int> percent;
+    in property <bool> automatic;
+    callback check;
+    callback install;
+    callback cancel;
+    callback set-automatic(bool);
+}
+
 component Card inherits Panel {
     in property <string> title;
     in property <string> note;
@@ -197,7 +212,24 @@ export component SettingsPage inherits VerticalLayout {
 
             Card {
                 title: Settings.about;
-                note: "App data & logs: " + Settings.data-dir;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: Updates.downloading ? Updates.status + " " + Updates.percent + "%" : Updates.status;
+                        color: Updates.version != "" ? Theme.accent-text : Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    if Updates.downloading: PushButton { text: "Cancel"; kind: ButtonKind.plain; clicked => { Updates.cancel(); } }
+                    if !Updates.downloading: PushButton { text: "Check for Updates"; icon: Icons.retry; has-icon: true; kind: ButtonKind.plain; enabled: !Updates.checking; clicked => { Updates.check(); } }
+                    if !Updates.downloading && Updates.version != "": PushButton { text: "Update"; icon: Icons.download; has-icon: true; kind: ButtonKind.primary; clicked => { Updates.install(); } }
+                }
+                SiteLine { text: "Check for updates when the app opens"; checked: Updates.automatic; note: "Asks GitHub for the newest version. Nothing is installed until you press Update."; toggled(on) => { Updates.set-automatic(on); } }
+                Rectangle { height: 1px; background: Theme.border; }
+                Text { text: "App data & logs: " + Settings.data-dir; color: Theme.faint; font-size: 12px; wrap: word-wrap; }
                 HorizontalLayout {
                     alignment: start;
                     spacing: 8px;

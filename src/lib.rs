@@ -31,5 +31,6 @@ pub mod sites;
 pub mod steam;
 pub mod steamcmd;
 pub mod textfiles;
+pub mod updates;
 pub mod validate;
 pub mod workshop;

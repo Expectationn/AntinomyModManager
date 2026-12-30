@@ -5,6 +5,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use windows::core::{Interface, HSTRING, PCWSTR};
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
@@ -68,6 +69,14 @@ impl Place {
 /// Windows lets nobody write to a program that is running.
 pub fn is_running(place: &Place) -> bool {
     OpenOptions::new().write(true).open(place.app()).is_err_and(|e| e.kind() != io::ErrorKind::NotFound)
+}
+
+/// Waits for the app to close, for at most `time`. `install` says so if it didn't.
+pub fn wait_until_closed(place: &Place, time: Duration) {
+    let start = Instant::now();
+    while is_running(place) && start.elapsed() < time {
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 const RUNNING: &str = "Antinomy Mod Manager is open. Close it, then try again.";

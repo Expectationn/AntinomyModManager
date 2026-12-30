@@ -50,7 +50,12 @@ Antinomy Mod Manager is an independent, fan-made utility and is **not affiliated
 ## Installing
 
 Run `AntinomyModManager-Setup-<version>.exe`. It installs for your Windows account only and needs no administrator rights.
-Installing a newer version over an older one keeps everything. To remove the app, use **Installed apps** in Windows' settings;
+Installing a newer version over an older one keeps everything.
+
+The app looks for a new version when it opens, and shows **Update** at the top when there is one. Nothing is downloaded or
+installed until you press it. You can turn the check off, or check by hand, at the bottom of Settings.
+
+To remove the app, use **Installed apps** in Windows' settings;
 your playsets, settings and mods stay.
 
 The program isn't signed, so Windows may warn about an unknown publisher the first time.
@@ -63,7 +68,9 @@ Signing in to the mod websites needs Microsoft Edge WebView2, which is part of W
 
 The app has no account of its own, no ads and no usage tracking, and sends nothing to its developer.
 
-- It contacts only the sites you use in it: Steam, Paradox Mods, Nexus Mods, ModDB, LoversLab and MEGA, and the servers their
+- When it opens, it asks GitHub whether there is a new version. GitHub sees your IP address and the version you have. You can
+  turn this off in Settings.
+- Apart from that check, it contacts only the sites you use in it: Steam, Paradox Mods, Nexus Mods, ModDB, LoversLab and MEGA, and the servers their
   pages load from. Each sees your IP address and what you ask for, under its own privacy policy.
 - You sign in on each site's own page. The app doesn't store your passwords. Sign-ins stay on this PC in
   `%LOCALAPPDATA%\AntinomyModManager\browser`; delete that folder to remove them. The app never signs in to Steam: subscribing

@@ -7,11 +7,11 @@ import { Web, WebPage, WebCard, WebFile, WebStatus } from "web.slint";
 import { Workshop, WorkshopPage, WorkCard, WorkState } from "workshop.slint";
 import { Downloads, DownloadsPage, DownloadRow, DownloadState } from "downloads.slint";
 import { Sites, SitePage, SiteTab, SiteGo } from "sites.slint";
-import { Settings, SettingsPage, GameTick, SiteTick, PathKind } from "settings.slint";
+import { Settings, Updates, SettingsPage, GameTick, SiteTick, PathKind } from "settings.slint";
 import { Tools, ToolsPage, Tool, Tone, Conflicts, ConflictMode, ConflictRow, DiffKind, DiffRow, Creator, Choice, Checker, CheckCard, ReportKind, ReportRow, Logs, LogRow, Texts } from "tools.slint";
 import { Dialogs, DialogLayer, DialogKind, PickRow } from "dialogs.slint";
 
-export { Playsets, PlaysetRow, Edge, Mods, ModRow, Web, WebCard, WebFile, WebBlock, WebShot, WebFact, WebStatus, BlockKind, BlockFrame, Page, PageOf, Workshop, WorkCard, WorkState, Downloads, DownloadRow, DownloadState, Settings, GameTick, SiteTick, PathKind, Sites, SiteTab, SiteGo, Dialogs, DialogKind, PickRow, Tools, Tool, Tone, Conflicts, ConflictMode, ConflictRow, DiffKind, DiffRow, Creator, Choice, Checker, CheckCard, ReportKind, ReportRow, Logs, LogRow, Texts }
+export { Playsets, PlaysetRow, Edge, Mods, ModRow, Web, WebCard, WebFile, WebBlock, WebShot, WebFact, WebStatus, BlockKind, BlockFrame, Page, PageOf, Workshop, WorkCard, WorkState, Downloads, DownloadRow, DownloadState, Settings, Updates, GameTick, SiteTick, PathKind, Sites, SiteTab, SiteGo, Dialogs, DialogKind, PickRow, Tools, Tool, Tone, Conflicts, ConflictMode, ConflictRow, DiffKind, DiffRow, Creator, Choice, Checker, CheckCard, ReportKind, ReportRow, Logs, LogRow, Texts }
 
 export struct GameButton {
     id: string,
@@ -177,6 +177,15 @@ export component App inherits Window {
                         HorizontalLayout {
                             alignment: end;
                             spacing: 6px;
+                            if Updates.version != "": PushButton {
+                                text: Updates.downloading ? "Updating… " + Updates.percent + "%" : "Update";
+                                icon: Icons.download;
+                                has-icon: true;
+                                kind: ButtonKind.primary;
+                                enabled: !Updates.downloading;
+                                tip: "Version " + Updates.version + " of the app is available";
+                                clicked => { Updates.install(); }
+                            }
                             CornerTab { text: Shell.active-downloads > 0 ? "Downloads (" + Shell.active-downloads + ")" : "Downloads"; icon: Icons.download; tab: Tab.downloads; }
                             CornerTab { text: "Settings"; icon: Icons.settings; tab: Tab.settings; }
                             Rectangle { width: 1px; background: Theme.border; }

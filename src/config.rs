@@ -175,6 +175,16 @@ impl Config {
         self.save();
     }
 
+    /// Whether to look for a new version of the app when it opens. It does until the person turns it off.
+    pub fn check_updates(&self) -> bool {
+        self.data.get("check_updates").is_none_or(truthy)
+    }
+
+    pub fn set_check_updates(&mut self, on: bool) {
+        self.data.insert("check_updates".into(), json!(on));
+        self.save();
+    }
+
     pub fn steam_username(&self) -> String {
         text_or_empty(&self.data["steam_username"])
     }

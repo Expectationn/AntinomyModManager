@@ -23,6 +23,8 @@ pub enum Pending {
     AddMods,
     Games,
     ClearCache,
+    /// Install the new version of the app.
+    Update,
     /// Turn on LoversLab, which only an adult may do.
     TurnOnAdult,
     /// Open a Workshop mod in Steam to unsubscribe there, by its id, title and `.mod` file.
@@ -199,6 +201,7 @@ impl State {
         app.global::<ui::Dialogs>().set_kind(DialogKind::None);
         match self.pending.take() {
             Some(Pending::UnsubscribeInSteam { file, .. }) => self.ask_delete_files_only(app, &file),
+            Some(Pending::Update) => self.show_whats_new(),
             _ => {}
         }
     }
@@ -250,6 +253,7 @@ impl State {
             Some(Pending::Uninstall(file)) => self.uninstall(app, &file),
             Some(Pending::UninstallPage(id, title)) => self.uninstall_page(app, id, title),
             Some(Pending::ClearCache) => self.clear_cache(app),
+            Some(Pending::Update) => self.update(app),
             Some(Pending::TurnOnAdult) => self.turn_on_adult(app),
             Some(Pending::UnsubscribeInSteam { id, title, .. }) => self.unsubscribe_in_steam(app, &id, &title),
             Some(Pending::Compatch(playset)) => self.make_compatch(app, playset),

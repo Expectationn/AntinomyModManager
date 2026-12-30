@@ -31,11 +31,27 @@ The version is in `Cargo.toml` and `installer/Cargo.toml`. The setup program and
 
 - It installs to `%LOCALAPPDATA%\Programs\Antinomy Mod Manager`, for one account, without administrator rights.
 - `--quiet` asks nothing, and `--folder PATH` chooses another folder.
+- `--update` is how the app updates itself: it waits for the app to close, installs without asking, and opens it again.
 - An update that fails puts the old files back. Uninstalling deletes only the files it installed, never settings or mods.
 - With `ANTINOMY_SETUP_TEST` set to a folder, shortcuts go in there and the list of installed apps isn't touched.
 - `cargo test --manifest-path installer/Cargo.toml` tests it in a temporary folder.
 
 Neither program is signed.
+
+## Releasing a new version
+
+The app asks GitHub for the latest release of `Expectationn/AntinomyModManager` and offers it if its number is higher. This
+works only while the repository is public. For version 1.1.0:
+
+1. Set the version in `Cargo.toml` and `installer/Cargo.toml`, run the tests, and build the installer.
+2. Publish a release with the tag `v1.1.0` and the setup program attached:
+   `gh release create v1.1.0 dist\AntinomyModManager-Setup-1.1.0.exe --title 1.1.0 --notes "What is new"`
+
+The tag has to be three numbers, and the file has to keep its name. Drafts and pre-releases are not offered. The app compares
+the download with the SHA-256 checksum that GitHub gives for it. That finds damaged downloads; it doesn't help if someone
+gets into the GitHub account, so protect that with two-factor sign-in.
+
+A copy that setup didn't install, such as one from `cargo run`, opens the release's page instead of updating.
 
 ## Run
 
@@ -63,7 +79,8 @@ picture files. `src/headless.rs` lists them all. It prints what it would open in
 starts with `ANTINOMY_APP_DATA` set. Every folder in that `config.json` has to exist: the app looks for the real one
 otherwise. File dialogs still open, so don't press their buttons. The other browser windows
 work but stay hidden. `ANTINOMY_TRIAL_SITE` set to an address replaces every mod site, for a made-up one on this PC,
-and `ANTINOMY_TRIAL_LISTS` does so for their lists: `/nexus`, `/paradox_mods` and `/moddb` below it.
+and `ANTINOMY_TRIAL_LISTS` does so for their lists: `/nexus`, `/paradox_mods` and `/moddb` below it. `ANTINOMY_TRIAL_UPDATES` replaces the address of the latest
+release; without it, this build doesn't look for updates when it opens.
 
 ## Layout
 
@@ -91,6 +108,7 @@ and `ANTINOMY_TRIAL_LISTS` does so for their lists: `/nexus`, `/paradox_mods` an
 | `src/validate.rs`, `src/release.rs` | Checks, fixes and release packages |
 | `src/gamelog.rs` | Reads the game's logs |
 | `src/app/tools/` | The Mod Tools tab |
+| `src/updates.rs`, `src/app/updates.rs` | Finding and installing new versions of the app |
 | `src/lock.rs` | One app at a time |
 | `src/app/`, `ui/` | The window |
 | `installer/` | The setup program and the uninstaller |

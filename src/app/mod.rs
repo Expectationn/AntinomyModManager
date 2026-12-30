@@ -15,6 +15,7 @@ mod site;
 mod site_list;
 mod thumbs;
 mod tools;
+mod updates;
 mod web;
 mod webpics;
 mod workshop;
@@ -75,6 +76,7 @@ pub struct State {
     page: page::Page,
     workshop: workshop::Workshop,
     tools: tools::Tools,
+    updates: updates::Updates,
     work_rows: Rc<VecModel<ui::WorkCard>>,
     download_rows: Rc<VecModel<ui::DownloadRow>>,
 }
@@ -154,6 +156,7 @@ pub fn open(sample: Option<usize>) -> Result<App, slint::PlatformError> {
         page: page::Page::default(),
         workshop: workshop::Workshop::default(),
         tools: tools::Tools::default(),
+        updates: updates::Updates::default(),
         work_rows: Rc::default(),
         download_rows: Rc::default(),
         app_data,
@@ -173,6 +176,7 @@ pub fn open(sample: Option<usize>) -> Result<App, slint::PlatformError> {
     workshop::wire(&app);
     downloads::wire(&app);
     tools::wire(&app);
+    updates::wire(&app);
 
     with(|s, app| {
         app.global::<ui::Playsets>().set_rows(ModelRc::from(s.playset_rows.clone()));
@@ -187,7 +191,10 @@ pub fn open(sample: Option<usize>) -> Result<App, slint::PlatformError> {
         s.refresh_settings(app);
         match sample {
             Some(count) => s.use_samples(app, count),
-            None => s.start_scan(app),
+            None => {
+                s.start_scan(app);
+                s.start_updates(app);
+            }
         }
         if !problem.is_empty() {
             s.message(app, "A File Could Not Be Read", &problem, true);

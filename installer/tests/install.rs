@@ -5,7 +5,7 @@ use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::process::Command;
 
-use antinomy_setup::{install, opens, uninstall, Place, APP, FILES, NAME};
+use antinomy_setup::{install, is_running, opens, uninstall, wait_until_closed, Place, APP, FILES, NAME};
 
 fn place(name: &str) -> (PathBuf, Place) {
     let root = std::env::temp_dir().join(format!("antinomy setup {name} {}", std::process::id()));
@@ -109,5 +109,24 @@ fn a_failed_update_changes_nothing() {
     assert!(whole("two"));
     uninstall(&place).unwrap();
     assert!(!place.folder.exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_update_waits_for_the_app_to_close() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::Duration;
+    let (root, place) = place("waits");
+    install(&place, &payload("one", &FILES), false).unwrap();
+    let running = fs::OpenOptions::new().read(true).share_mode(1).open(place.app()).unwrap();
+    wait_until_closed(&place, Duration::from_millis(200));
+    assert!(is_running(&place));
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        drop(running);
+    });
+    wait_until_closed(&place, Duration::from_secs(30));
+    install(&place, &payload("two", &FILES), false).unwrap();
+    uninstall(&place).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
