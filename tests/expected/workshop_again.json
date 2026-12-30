@@ -1,0 +1,12 @@
+{
+  "said": true,
+  "written": {
+    "mod/ugc_11.mod": "﻿version=\"1.2\"\r\nname=\"Été\"\r\npicture=\"p.png\"\r\npath=\"<HERE-SLASHES>/ws/1158310/11\"\r\nremote_file_id=\"11\"\r\n",
+    "mod/ugc_12.mod": "﻿name=\"Workshop Mod 12\"\r\nsupported_version=\"1.*\"\r\npath=\"<HERE-SLASHES>/ws/1158310/12\"\r\nremote_file_id=\"12\"\r\npicture=\"preview.png\"\r\n",
+    "mod/ugc_13.mod": "﻿name=\"From \"meta\"\"\r\nversion=\"9\"\r\nsupported_version=\"1.9\"\r\npath=\"<HERE-SLASHES>/ws/1158310/13\"\r\nremote_file_id=\"13\"\r\npicture=\".metadata/thumbnail.png\"\r\n",
+    "mod/ugc_14.mod": "﻿name=\"Workshop Mod 14\"\r\npath=\"<HERE-SLASHES>/ws/1158310/14\"\r\nremote_file_id=\"14\"\r\n",
+    "mod/ugc_16.mod": "﻿name=\"zebra\"\r\npath=\"<HERE-SLASHES>/ws/1158310/16\"\r\nremote_file_id=\"16\"\r\n",
+    "mod/ugc_17.mod": "﻿name=\"\"\r\nversion=\"\"\r\npath=\"<HERE-SLASHES>/ws/1158310/17\"\r\nremote_file_id=\"17\"\r\n"
+  },
+  "deleted": []
+}

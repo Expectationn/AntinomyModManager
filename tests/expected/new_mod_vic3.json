@@ -1,0 +1,18 @@
+{
+  "said": [
+    "Größe 'und' Macht",
+    "x_2.mod",
+    "x_2",
+    "x_2\\localization\\english\\x_2_l_english.yml"
+  ],
+  "written": {
+    "x_2.mod": "version=\"0.1.0\"\ntags={\n\t\"Gameplay\"\n}\nname=\"Größe 'und' Macht\"\npicture=\"thumbnail.png\"\nsupported_version=\"1.*.*\"\npath=\"mod/x_2\"\n",
+    "x_2/.metadata/metadata.json": "{\n  \"name\": \"Gr\\u00f6\\u00dfe 'und' Macht\",\n  \"id\": \"antinomy.x_2\",\n  \"version\": \"0.1.0\",\n  \"supported_game_version\": \"1.*.*\",\n  \"short_description\": \"\",\n  \"tags\": [\n    \"Gameplay\"\n  ],\n  \"relationships\": [],\n  \"game_custom_data\": {\n    \"multiplayer_synchronized\": true\n  },\n  \"game_id\": \"victoria3\",\n  \"picture\": \"thumbnail.png\"\n}",
+    "x_2/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"scaffolded\",\r\n  \"game\": \"vic3\",\r\n  \"title\": \"Größe 'und' Macht\",\r\n  \"version\": \"0.1.0\"\r\n}",
+    "x_2/common": null,
+    "x_2/events": null,
+    "x_2/gfx/interface": null,
+    "x_2/localization/english/x_2_l_english.yml": "﻿l_english:\n # Localization for Größe 'und' Macht\n x_2_title:0 \"Größe 'und' Macht\"\n x_2_desc:0 \"Created with Antinomy Mod Manager\"\n"
+  },
+  "deleted": []
+}

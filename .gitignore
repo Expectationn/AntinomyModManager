@@ -1,0 +1,47 @@
+# Build & Packaging
+target/
+build/
+dist/
+*.spec.bak
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Sign-ins and downloads from testing on this PC: never commit
+trial_data/
+
+# Personal & Runtime User Data / Caches (stored in %LOCALAPPDATA%\AntinomyModManager)
+user_data/
+config.json
+playsets.json
+playsets.json.bak
+installed_ll_mods.json
+ll_cookies.json
+steam_cookies.json
+crash.log
+*.log
+.cache/
+temp_extract/
+ll_qt_profile/
+steam_qt_profile/
+
+# Auto-downloaded SteamCMD binaries & runtime state
+tools/steamcmd/
+
+# Internal Notes, Chorelists & Local AI/Editor Files (keep README.md & THIRD_PARTY_LICENSES.md)
+chorelist.md
+CLAUDE.md
+AGENTS.md
+NOTES.md
+TODO.md
+PLAN.md
+*.local.md
+.claude/
+.gemini/
+.cursor/
+.vscode/
+.idea/

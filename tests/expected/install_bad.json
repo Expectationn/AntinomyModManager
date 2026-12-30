@@ -1,0 +1,24 @@
+{
+  "said": [
+    [
+      [
+        "M",
+        "1.0",
+        "",
+        "M",
+        "M.mod"
+      ]
+    ],
+    null,
+    null,
+    null,
+    null
+  ],
+  "written": {
+    "AntinomyModManager/temp_extract": null,
+    "docs/mod/M.mod": "name=\"M\"\r\npath=\"mod/M\"\r\n",
+    "docs/mod/M/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"M\",\r\n  \"mod_version\": \"1.0\",\r\n  \"folder\": \"M\",\r\n  \"mod_file\": \"M.mod\",\r\n  \"archive\": \"really 7z.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:22Z\"\r\n}",
+    "docs/mod/M/descriptor.mod": "name=\"M\"\n"
+  },
+  "deleted": []
+}

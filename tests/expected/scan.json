@@ -1,0 +1,120 @@
+{
+  "said": [
+    [
+      "badid.mod",
+      "Bad id",
+      "N/A",
+      "Any",
+      "",
+      true,
+      "",
+      "local"
+    ],
+    [
+      "cp1252.mod",
+      "Café – Royal",
+      "N/A",
+      "Any",
+      "",
+      false,
+      "",
+      "local"
+    ],
+    [
+      "fake.mod",
+      "Fake signature",
+      "N/A",
+      "Any",
+      "",
+      true,
+      "",
+      "local"
+    ],
+    [
+      "loose_desc.mod",
+      "descriptor",
+      "3",
+      "Any",
+      "",
+      true,
+      "<HERE-LOWER>\\first\\docs\\mod\\loose_desc\\pic.png",
+      "local"
+    ],
+    [
+      "loose_meta.mod",
+      "Loose",
+      "2",
+      "1.1",
+      "77",
+      true,
+      "<HERE-LOWER>\\first\\docs\\mod\\loose_meta\\.metadata\\thumbnail.png",
+      "steam"
+    ],
+    [
+      "loose_plain.mod",
+      "loose_plain",
+      "1.0",
+      "Any",
+      "",
+      true,
+      "",
+      "local"
+    ],
+    [
+      "plain.mod",
+      "Plain #2",
+      "1.0",
+      "1.18.*",
+      "",
+      true,
+      "<HERE-LOWER>\\first\\docs\\mod\\plain\\cover.jpg",
+      "local"
+    ],
+    [
+      "replace.mod",
+      "Replace",
+      "N/A",
+      "Any",
+      "",
+      true,
+      "",
+      "local"
+    ],
+    [
+      "signed.mod",
+      "Signed",
+      "N/A",
+      "Any",
+      "",
+      true,
+      "",
+      "loverslab"
+    ],
+    [
+      "tracked.mod",
+      "Tracked",
+      "N/A",
+      "Any",
+      "",
+      true,
+      "",
+      "loverslab"
+    ],
+    [
+      "ugc_99.mod",
+      "Steam one",
+      "N/A",
+      "Any",
+      "99",
+      false,
+      "",
+      "steam"
+    ]
+  ],
+  "written": {
+    "first/docs/mod/loose_desc.mod": "﻿name=\"descriptor\"\r\nversion=\"3\"\r\nsupported_version=\"Any\"\r\npath=\"mod/loose_desc\"\r\npicture=\"pic.png\"\r\n",
+    "first/docs/mod/loose_meta.mod": "﻿name=\"Loose\"\r\nversion=\"2\"\r\nsupported_version=\"1.1\"\r\npath=\"mod/loose_meta\"\r\nremote_file_id=\"77\"\r\npicture=\".metadata/thumbnail.png\"\r\n",
+    "first/docs/mod/loose_plain.mod": "﻿name=\"loose_plain\"\r\nversion=\"1.0\"\r\nsupported_version=\"Any\"\r\npath=\"mod/loose_plain\"\r\n"
+  },
+  "deleted": []
+}

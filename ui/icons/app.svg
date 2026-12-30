@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="gold" x1="256" y1="52" x2="60" y2="456" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f2c464"/>
+      <stop offset="55%" stop-color="#dfa442"/>
+      <stop offset="100%" stop-color="#bd8024"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="341" y1="205" x2="465" y2="456" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4585f6"/>
+      <stop offset="50%" stop-color="#346fe6"/>
+      <stop offset="100%" stop-color="#2152bf"/>
+    </linearGradient>
+    <linearGradient id="slate" x1="256" y1="310" x2="145" y2="456" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2a3446"/>
+      <stop offset="100%" stop-color="#171e2a"/>
+    </linearGradient>
+  </defs>
+  <polygon fill="url(#slate)" points="256.0,310.0 328.1,350.4 256.0,387.0 120.0,456.0 168.0,355.4"/>
+  <polygon fill="url(#blue)" points="341.0,205.0 481.0,456.0 391.0,456.0 256.0,387.0 328.1,350.4 347.1,361.0 302.1,280.0"/>
+  <polygon fill="url(#gold)" points="256.0,52.0 341.0,205.0 302.0,280.0 256.0,197.0 168.0,355.4 31.0,456.0"/>
+</svg>

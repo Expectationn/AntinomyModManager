@@ -1,0 +1,288 @@
+import { ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { Badge, ButtonKind, IconButton, Icons, Panel, PushButton, Segments, Theme } from "theme.slint";
+import { BackAndTitle, Page, PageBody, PageOf, PageShell } from "modpage.slint";
+import { Mods } from "mods.slint";
+
+export enum WorkState { new, installed, unsynced }
+
+export struct WorkCard {
+    id: int,
+    title: string,
+    by: string,
+    about: string,
+    tag: string,
+    state: WorkState,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export global Workshop {
+    in-out property <bool> online;
+    in property <[WorkCard]> cards;
+    // Why there are no installed mods to show, if the folder is not set
+    in property <string> problem;
+    in property <string> count;
+    in property <string> status;
+    in property <bool> status-error;
+    in property <string> empty-text;
+    in property <string> error;
+    in property <bool> loading;
+    in-out property <length> scroll;
+    in-out property <bool> at-end;
+
+    in-out property <string> query;
+    in-out property <int> filter;
+    in property <[string]> filter-labels: ["All", "Synced", "Missing .mod"];
+    in-out property <int> sort;
+    in-out property <string> online-query;
+    in-out property <int> online-sort;
+    in-out property <bool> steamcmd-open;
+    in-out property <string> steamcmd-text;
+    in property <string> steamcmd-error;
+    in property <bool> steamcmd-busy;
+
+    callback show-online(bool);
+    callback refresh;
+    callback search;
+    callback near-end;
+    callback try-again;
+    callback open-page(int);
+    callback subscribe(int);
+    callback sync(int);
+    callback sync-all;
+    callback open-folder(int);
+    callback open-steam(int);
+    callback uninstall(int);
+    callback steamcmd-download;
+
+    in property <WorkCard> page;
+}
+
+component StateBadge inherits Badge {
+    in property <WorkState> state;
+    text: root.state == WorkState.unsynced ? "Missing .mod" : "Installed";
+    tint: root.state == WorkState.unsynced ? #f59e0b : #22c55e;
+    text-color: root.state == WorkState.unsynced ? Theme.warn : Theme.good;
+    background: root.state == WorkState.unsynced ? #3a2a0bee : #0f2e1cee;
+}
+
+// Subscribe or Sync, whichever fits
+component MainButton inherits PushButton {
+    in property <WorkCard> item;
+    // Among many others, where only what needs doing stands out
+    in property <bool> quiet;
+    property <bool> here: root.item.state == WorkState.installed || root.item.state == WorkState.unsynced;
+    text: root.item.state == WorkState.unsynced ? "Sync" : root.item.state == WorkState.installed ? "Re-sync" : "Subscribe";
+    icon: root.here ? Icons.retry : Icons.plus;
+    has-icon: true;
+    kind: (root.item.state == WorkState.new && !root.quiet) || root.item.state == WorkState.unsynced ? ButtonKind.primary : ButtonKind.plain;
+    enabled: !(root.here && Mods.busy);
+    tip: root.here ? "Write its .mod file again, so the game sees it" : "Opens it in Steam, where you subscribe";
+    clicked => {
+        if (root.here) { Workshop.sync(root.item.id); }
+        else { Workshop.subscribe(root.item.id); }
+    }
+}
+
+component GridCard inherits Rectangle {
+    in property <WorkCard> item;
+    property <bool> hovered: open.has-hover;
+    property <bool> here: root.item.state == WorkState.installed || root.item.state == WorkState.unsynced;
+    border-radius: 10px;
+    background: root.hovered ? Theme.surface-hover : Theme.surface;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-action-default => { Workshop.open-page(root.item.id); }
+
+    open := TouchArea { mouse-cursor: pointer; clicked => { Workshop.open-page(root.item.id); } }
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: 181px;
+        border-top-left-radius: 9px;
+        border-top-right-radius: 9px;
+        clip: true;
+        background: Theme.bg;
+        if root.item.has-thumb: Image { source: root.item.thumb; width: 100%; height: 100%; image-fit: cover; }
+        if !root.item.has-thumb: Text { text: "MOD"; color: #35405280; font-size: 22px; font-weight: 800; letter-spacing: 3px; }
+        if root.item.tag != "": Badge { x: 8px; y: 8px; text: root.item.tag; tint: #64748b; text-color: Theme.text; background: #0a0d12d9; }
+        if root.item.state != WorkState.new: StateBadge { x: parent.width - self.width - 8px; y: 8px; state: root.item.state; }
+    }
+    VerticalLayout {
+        y: 182px;
+        height: parent.height - 182px;
+        padding: 10px;
+        padding-top: 8px;
+        spacing: 2px;
+        Text { text: root.item.title; color: Theme.text; font-size: 13px; font-weight: 600; overflow: elide; }
+        Text { text: root.item.by; color: Theme.muted; font-size: 12px; overflow: elide; }
+        Text { text: root.item.about; color: Theme.faint; font-size: 12px; overflow: elide; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 4px;
+            MainButton { item: root.item; quiet: true; horizontal-stretch: 1; height: 30px; }
+            if root.here: IconButton { icon: Icons.folder; tip: "Open its folder in Explorer"; clicked => { Workshop.open-folder(root.item.id); } }
+            IconButton { icon: Icons.globe; tip: "Open its Steam page"; clicked => { Workshop.open-steam(root.item.id); } }
+            if root.here: IconButton { icon: Icons.trash; tip: "Uninstall"; danger: true; enabled: !Mods.busy; clicked => { Workshop.uninstall(root.item.id); } }
+        }
+    }
+}
+
+component Status inherits Text {
+    text: Workshop.status;
+    color: Workshop.status-error ? Theme.bad : Theme.good;
+    font-size: 12px;
+    font-weight: 600;
+    wrap: word-wrap;
+}
+
+component ItemView inherits PageShell {
+    property <bool> here: Workshop.page.state == WorkState.installed || Workshop.page.state == WorkState.unsynced;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            BackAndTitle { }
+            if Workshop.page.state != WorkState.new: VerticalLayout { alignment: center; StateBadge { state: Workshop.page.state; } }
+            PushButton { text: "Open in Browser"; icon: Icons.globe; has-icon: true; clicked => { Page.open-in-browser(); } }
+            if root.here: PushButton { text: "Open Folder"; icon: Icons.folder; has-icon: true; clicked => { Workshop.open-folder(Workshop.page.id); } }
+            if root.here: PushButton { text: "Uninstall"; icon: Icons.trash; has-icon: true; kind: ButtonKind.danger; enabled: !Mods.busy; clicked => { Workshop.uninstall(Workshop.page.id); } }
+            MainButton { item: Workshop.page; }
+        }
+        PageBody { }
+        if Workshop.status != "": Status { }
+    }
+}
+
+component List inherits VerticalLayout {
+    padding: 16px;
+    spacing: 10px;
+    // Not while a mod's page covers the list
+    in property <bool> enabled: true;
+
+    HorizontalLayout {
+        spacing: 6px;
+        Segments { labels: ["Installed", "Browse Online"]; current: Workshop.online ? 1 : 0; picked(i) => { Workshop.show-online(i == 1); } }
+        Rectangle { width: 4px; }
+        Text {
+            text: Workshop.count;
+            color: Theme.muted;
+            font-size: 13px;
+            overflow: elide;
+            min-width: 0;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if !Workshop.online: PushButton { text: "SteamCMD"; icon: Icons.terminal; has-icon: true; selected: Workshop.steamcmd-open; tip: "Download a mod with Valve's command-line program"; clicked => { Workshop.steamcmd-open = !Workshop.steamcmd-open; } }
+        if !Workshop.online: PushButton { text: "Sync All"; icon: Icons.retry; has-icon: true; kind: ButtonKind.plain; enabled: !Mods.busy; tip: "Create the missing .mod files, so the game sees every Workshop mod"; clicked => { Workshop.sync-all(); } }
+    }
+
+    if !Workshop.online: HorizontalLayout {
+        spacing: 6px;
+        LineEdit {
+            height: 32px;
+            enabled: root.enabled;
+            text <=> Workshop.query;
+            placeholder-text: "Search by title, ID or version";
+            edited => { Workshop.refresh(); }
+        }
+        Segments { labels: Workshop.filter-labels; current: Workshop.filter; picked(i) => { Workshop.filter = i; Workshop.refresh(); } }
+        ComboBox {
+            width: 180px;
+            height: 32px;
+            enabled: root.enabled;
+            model: ["Title (A-Z)", "Title (Z-A)", "Workshop ID (Asc)", "Workshop ID (Desc)", "Synced First", "Missing .mod First"];
+            current-index <=> Workshop.sort;
+            selected => { Workshop.refresh(); }
+        }
+    }
+    if Workshop.online: HorizontalLayout {
+        spacing: 6px;
+        LineEdit {
+            height: 32px;
+            enabled: root.enabled;
+            text <=> Workshop.online-query;
+            placeholder-text: "Search the Steam Workshop, then press Enter";
+            accepted => { Workshop.search(); }
+        }
+        PushButton { text: "Search"; icon: Icons.search; has-icon: true; kind: ButtonKind.plain; clicked => { Workshop.search(); } }
+        ComboBox {
+            width: 180px;
+            height: 32px;
+            enabled: root.enabled;
+            model: ["Trending", "Top Rated", "Most Subscribed", "Most Recent"];
+            current-index <=> Workshop.online-sort;
+            selected => { Workshop.search(); }
+        }
+    }
+    if !Workshop.online && Workshop.problem != "": Text { text: Workshop.problem; color: Theme.warn; font-size: 12px; font-weight: 600; }
+    if !Workshop.online && Workshop.steamcmd-open: Panel {
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit {
+                    height: 32px;
+                    enabled: root.enabled;
+                    text <=> Workshop.steamcmd-text;
+                    placeholder-text: "Workshop address or ID, such as 2216794541";
+                    accepted => { Workshop.steamcmd-download(); }
+                }
+                PushButton { height: 32px; text: "Download"; icon: Icons.download; has-icon: true; kind: ButtonKind.primary; enabled: !Workshop.steamcmd-busy; clicked => { Workshop.steamcmd-download(); } }
+            }
+            Text {
+                text: Workshop.steamcmd-error != "" ? Workshop.steamcmd-error : "For mods you don't want to subscribe to. Many games only allow it with a Steam username that SteamCMD already knows (see Settings).";
+                color: Workshop.steamcmd-error != "" ? Theme.bad : Theme.faint;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        property <int> columns: max(2, floor((self.width - 14px) / 262px));
+        property <length> card-width: (self.width - 14px - (self.columns - 1) * 12px) / self.columns;
+        ListView {
+            content-y <=> Workshop.scroll;
+            property <bool> at-end: self.content-height + self.content-y < 2 * self.visible-height;
+            changed at-end => {
+                Workshop.at-end = self.at-end;
+                if (self.at-end) { Workshop.near-end(); }
+            }
+            for row in ceil(Workshop.cards.length / columns): Rectangle {
+                height: 308px;
+                for column in columns: Rectangle {
+                    property <int> i: row * columns + column;
+                    x: column * (card-width + 12px);
+                    y: 0;
+                    width: card-width;
+                    height: 296px;
+                    if self.i < Workshop.cards.length: GridCard { width: 100%; height: 100%; item: Workshop.cards[i]; }
+                }
+            }
+        }
+        if Workshop.cards.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            Text { text: Workshop.error != "" ? Workshop.error : Workshop.empty-text; color: Workshop.error != "" ? Theme.bad : Theme.faint; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+            if Workshop.error != "": HorizontalLayout { alignment: center; PushButton { text: "Try Again"; kind: ButtonKind.plain; clicked => { Workshop.try-again(); } } }
+        }
+    }
+    if Workshop.cards.length > 0 && (Workshop.error != "" || Workshop.loading): HorizontalLayout {
+        spacing: 10px;
+        alignment: center;
+        Text { height: 32px; text: Workshop.error != "" ? Workshop.error : "Loading more mods…"; color: Workshop.error != "" ? Theme.bad : Theme.faint; font-size: 12px; vertical-alignment: center; }
+        if Workshop.error != "": PushButton { text: "Try Again"; kind: ButtonKind.plain; clicked => { Workshop.try-again(); } }
+    }
+    // Below the list, so the cards stay where they are when it appears
+    if Workshop.status != "": Status { }
+}
+
+export component WorkshopPage inherits Rectangle {
+    List { width: 100%; height: 100%; enabled: Page.of != PageOf.workshop; }
+    if Page.of == PageOf.workshop: ItemView { width: 100%; height: 100%; }
+}

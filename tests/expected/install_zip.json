@@ -1,0 +1,147 @@
+{
+  "said": [
+    [
+      [
+        "Cool: Mod?",
+        "2.1",
+        "1.12.*",
+        "Cool Mod",
+        "Cool Mod.mod"
+      ]
+    ],
+    [
+      [
+        "Flat_1.2",
+        "1.2",
+        "",
+        "Flat_1.2",
+        "Flat_1.2.mod"
+      ]
+    ],
+    [
+      [
+        "Thing",
+        "3",
+        "",
+        "Thing",
+        "Thing.mod"
+      ]
+    ],
+    [
+      [
+        "same",
+        "2",
+        "",
+        "same",
+        "same.mod"
+      ],
+      [
+        "Same",
+        "1",
+        "",
+        "Same (2)",
+        "Same (2).mod"
+      ],
+      [
+        "New Style",
+        "2.5",
+        "1.9.*",
+        "New Style",
+        "New Style.mod"
+      ],
+      [
+        "Third   mod.",
+        "1.0",
+        "",
+        "Third mod",
+        "Third mod.mod"
+      ]
+    ],
+    [
+      [
+        "Broken.Json.v1",
+        "1.0",
+        "",
+        "Broken.Json.v1",
+        "Broken.Json.v1.mod"
+      ]
+    ],
+    [
+      [
+        "Café \nversion=",
+        "1",
+        "",
+        "Café version=",
+        "Café version=.mod"
+      ]
+    ],
+    [
+      [
+        "???",
+        "1.0",
+        "",
+        "installed_mod",
+        "installed_mod.mod"
+      ]
+    ],
+    [
+      [
+        "Folder Name",
+        "1.0",
+        "",
+        "Folder Name",
+        "Folder Name.mod"
+      ]
+    ],
+    null
+  ],
+  "written": {
+    "AntinomyModManager/temp_extract": null,
+    "docs/mod/Broken.Json.v1.mod": "name=\"Broken.Json.v1\"\r\nversion=\"1.0\"\r\npath=\"mod/Broken.Json.v1\"\r\n",
+    "docs/mod/Broken.Json.v1/.metadata/metadata.json": "{\"name\":",
+    "docs/mod/Broken.Json.v1/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"Broken.Json.v1\",\r\n  \"mod_version\": \"1.0\",\r\n  \"folder\": \"Broken.Json.v1\",\r\n  \"mod_file\": \"Broken.Json.v1.mod\",\r\n  \"archive\": \"Broken.Json.v1.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/Broken.Json.v1/common/x.txt": "x",
+    "docs/mod/Café version=.mod": "name=\"Café #1\"\r\nversion=\"1\"\r\npath=\"mod/Café version=\"\r\n",
+    "docs/mod/Café version=/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"Café \\nversion=\",\r\n  \"mod_version\": \"1\",\r\n  \"folder\": \"Café version=\",\r\n  \"mod_file\": \"Café version=.mod\",\r\n  \"archive\": \"latin.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/Café version=/common/x.txt": "x",
+    "docs/mod/Café version=/descriptor.mod": {
+      "hex": "6e616d653d22436166e9202331220a76657273696f6e3d2231220a"
+    },
+    "docs/mod/Cool Mod.mod": "version=\"2.1\" # newest\r\ntags={\r\n\t\"Gameplay\"\r\n}\r\nname=\"Cool: Mod?\"\r\nsupported_version=\"1.12.*\"\r\npath=\"mod/Cool Mod\"\r\n",
+    "docs/mod/Cool Mod/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"Cool: Mod?\",\r\n  \"mod_version\": \"2.1\",\r\n  \"folder\": \"Cool Mod\",\r\n  \"mod_file\": \"Cool Mod.mod\",\r\n  \"archive\": \"in a folder.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/Cool Mod/common/a.txt": "a = { b = 1 }\n",
+    "docs/mod/Cool Mod/descriptor.mod": "﻿version=\"2.1\" # newest\r\ntags={\r\n\t\"Gameplay\"\r\n}\r\nname=\"Cool: Mod?\"\r\nsupported_version=\"1.12.*\"\r\n",
+    "docs/mod/Cool Mod/empty": null,
+    "docs/mod/Cool Mod/localization/été 日本.yml": "﻿l_english:\n",
+    "docs/mod/Flat_1.2.mod": "version=\"1.2\"\r\npath=\"mod/Flat_1.2\"\r\n",
+    "docs/mod/Flat_1.2/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"Flat_1.2\",\r\n  \"mod_version\": \"1.2\",\r\n  \"folder\": \"Flat_1.2\",\r\n  \"mod_file\": \"Flat_1.2.mod\",\r\n  \"archive\": \"Flat_1.2.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/Flat_1.2/descriptor.mod": "version=\"1.2\"",
+    "docs/mod/Flat_1.2/events/x.txt": "x",
+    "docs/mod/Folder Name.mod": "name=\"Folder Name\"\r\nversion=\"1.0\"\r\npath=\"mod/Folder Name\"\r\n",
+    "docs/mod/Folder Name/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"Folder Name\",\r\n  \"mod_version\": \"1.0\",\r\n  \"folder\": \"Folder Name\",\r\n  \"mod_file\": \"Folder Name.mod\",\r\n  \"archive\": \"empty descriptor.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/Folder Name/descriptor.mod": "",
+    "docs/mod/Folder Name/gfx/x.dds": "DDS",
+    "docs/mod/New Style.mod": "name=\"New Style\"\r\nversion=\"2.5\"\r\nsupported_version=\"1.9.*\"\r\npath=\"mod/New Style\"\r\n",
+    "docs/mod/New Style/.metadata/metadata.json": "﻿{\"name\":\" New Style \",\"version\":2.5,\"supported_game_version\":\"1.9.*\"}",
+    "docs/mod/New Style/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"New Style\",\r\n  \"mod_version\": \"2.5\",\r\n  \"folder\": \"New Style\",\r\n  \"mod_file\": \"New Style.mod\",\r\n  \"archive\": \"several.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/New Style/in_game/x.txt": "x",
+    "docs/mod/Same (2).mod": "name=\"Same\"\r\nversion=\"1\"\r\npath=\"mod/Same (2)\"\r\n",
+    "docs/mod/Same (2)/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"Same\",\r\n  \"mod_version\": \"1\",\r\n  \"folder\": \"Same (2)\",\r\n  \"mod_file\": \"Same (2).mod\",\r\n  \"archive\": \"several.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/Same (2)/descriptor.mod": "name=\"Same\"\nversion=\"1\"\n",
+    "docs/mod/Thing.mod": "name=\"Thing\"\r\nversion=\"3\"\r\npath=\"mod/Thing\"\r\npicture=\"t.png\"\r\nreplace_path=\"common/x\"",
+    "docs/mod/Thing/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"Thing\",\r\n  \"mod_version\": \"3\",\r\n  \"folder\": \"Thing\",\r\n  \"mod_file\": \"Thing.mod\",\r\n  \"archive\": \"beside its mod file.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/Thing/descriptor.mod": "name=\"Thing\"\nversion=\"3\"\n\npath=\"C:/Users/author/mod/thing\"\npicture=\"t.png\"\nreplace_path=\"common/x\"",
+    "docs/mod/Third mod.mod": "name=\"  Third   mod. \"\r\npath=\"mod/Third mod\"\r\n",
+    "docs/mod/Third mod/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"Third   mod.\",\r\n  \"mod_version\": \"1.0\",\r\n  \"folder\": \"Third mod\",\r\n  \"mod_file\": \"Third mod.mod\",\r\n  \"archive\": \"several.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/Third mod/DESCRIPTOR.MOD": "name=\"  Third   mod. \"\n",
+    "docs/mod/installed_mod.mod": "name=\"???\"\r\npath=\"mod/installed_mod\"\r\n",
+    "docs/mod/installed_mod/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"???\",\r\n  \"mod_version\": \"1.0\",\r\n  \"folder\": \"installed_mod\",\r\n  \"mod_file\": \"installed_mod.mod\",\r\n  \"archive\": \"illegal name.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/installed_mod/common/x.txt": "x",
+    "docs/mod/installed_mod/descriptor.mod": "name=\"???\"\n",
+    "docs/mod/same.mod": "name=\"same\"\r\nversion=\"2\"\r\npath=\"mod/same\"\r\n",
+    "docs/mod/same/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"archive\",\r\n  \"game\": \"ck3\",\r\n  \"mod_name\": \"same\",\r\n  \"mod_version\": \"2\",\r\n  \"folder\": \"same\",\r\n  \"mod_file\": \"same.mod\",\r\n  \"archive\": \"several.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:19Z\"\r\n}",
+    "docs/mod/same/descriptor.mod": "name=\"same\"\nversion=\"2\"\n",
+    "docs/mod/same/inner/descriptor.mod": "name=\"Part of a\"\n"
+  },
+  "deleted": []
+}

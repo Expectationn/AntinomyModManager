@@ -1,0 +1,181 @@
+import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
+import { ButtonKind, PushButton, Segments, SourceBadge, Theme, Thumb, Tick } from "theme.slint";
+import { GameTick } from "settings.slint";
+import { FileList } from "web.slint";
+
+export enum DialogKind { none, message, confirm, input, add-mods, games, files, choose-mod }
+
+export struct PickRow {
+    file: string,
+    title: string,
+    meta: string,
+    source: string,
+    picked: bool,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export global Dialogs {
+    in-out property <DialogKind> kind: DialogKind.none;
+    in property <string> title;
+    in property <string> message;
+    in property <bool> is-error;
+    in property <string> confirm-text;
+    in property <string> cancel-text: "Cancel";
+    // A second way to go on, if there is one
+    in property <string> other-text;
+    callback other;
+    in property <bool> danger;
+    in-out property <string> input;
+    // Accepted by a confirm, input, add-mods or games dialog
+    callback accept;
+
+    in property <[PickRow]> picks;
+    in property <int> picked;
+    in property <int> pick-filter;
+    in-out property <string> pick-query;
+    callback pick(string, bool);
+    callback pick-shown(bool);
+    callback filter-picks(int);
+    callback search-picks(string);
+
+    in property <[GameTick]> games;
+    callback tick-game(string, bool);
+}
+
+component AddMods inherits VerticalLayout {
+    // Pressing a mod chooses it
+    property <bool> one: Dialogs.kind == DialogKind.choose-mod;
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 6px;
+        search := LineEdit {
+            height: 32px;
+            placeholder-text: "Search by name, filename, or ID";
+            text <=> Dialogs.pick-query;
+            edited(text) => { Dialogs.search-picks(text); }
+        }
+        Segments { labels: ["All", "18+ Mods", "Steam", "Local", "Other Sites"]; current: Dialogs.pick-filter; picked(i) => { Dialogs.filter-picks(i); } }
+        if !root.one: PushButton { text: "Select All"; kind: ButtonKind.plain; clicked => { Dialogs.pick-shown(true); } }
+        if !root.one: PushButton { text: "Clear"; clicked => { Dialogs.pick-shown(false); } }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        ListView {
+            for entry in Dialogs.picks: Rectangle {
+                height: 60px;
+                Rectangle {
+                    y: 0;
+                    height: 55px;
+                    border-radius: 7px;
+                    background: entry.picked ? (touch.has-hover ? Theme.picked-hover : Theme.picked) : touch.has-hover ? Theme.raised : Theme.surface-hover;
+                    touch := TouchArea { mouse-cursor: pointer; clicked => { Dialogs.pick(entry.file, !entry.picked); } }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        if !root.one: VerticalLayout { alignment: center; Tick { label: entry.title; checked: entry.picked; toggled(on) => { Dialogs.pick(entry.file, on); } } }
+                        VerticalLayout { alignment: center; Thumb { width: 40px; height: 40px; source: entry.thumb; loaded: entry.has-thumb; } }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            Text { text: entry.title; color: Theme.text; font-size: 13px; font-weight: 600; overflow: elide; }
+                            Text { text: entry.meta; color: Theme.faint; font-size: 12px; overflow: elide; }
+                        }
+                        if entry.source != "local": VerticalLayout { alignment: center; SourceBadge { source: entry.source; } }
+                    }
+                }
+            }
+        }
+        if Dialogs.picks.length == 0: Text {
+            text: root.one ? "No installed mods match the filter." : "Every installed mod is already in this playset, or none match the filter.";
+            color: Theme.faint;
+            font-size: 13px;
+        }
+    }
+}
+
+component DialogCard inherits FocusScope {
+    property <bool> large: Dialogs.kind == DialogKind.add-mods || Dialogs.kind == DialogKind.choose-mod;
+    // Escape closes and Enter accepts, unless a text field takes the key
+    key-pressed(e) => {
+        if (e.text == Key.Escape) { Dialogs.kind = DialogKind.none; return accept; }
+        if (e.text == Key.Return && root.can-accept) { root.finish(); return accept; }
+        accept
+    }
+    property <bool> can-accept: Dialogs.kind == DialogKind.choose-mod ? false
+        : Dialogs.kind == DialogKind.add-mods ? Dialogs.picked > 0
+        : Dialogs.kind == DialogKind.input ? Dialogs.input != "" : true;
+    function finish() {
+        if (Dialogs.kind == DialogKind.message || Dialogs.kind == DialogKind.files) {
+            Dialogs.kind = DialogKind.none;
+        } else {
+            Dialogs.accept();
+        }
+    }
+    init => { self.focus(); }
+
+    Rectangle {
+        width: root.large ? min(root.width - 60px, 900px) : Dialogs.kind == DialogKind.files ? 620px : 460px;
+        height: root.large ? min(root.height - 60px, 680px) : self.preferred-height;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        border-radius: 14px;
+        TouchArea { }
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            Text {
+                text: Dialogs.title;
+                color: Dialogs.kind == DialogKind.message && Dialogs.is-error ? Theme.bad : Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            if Dialogs.message != "": Text { text: Dialogs.message; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+            if Dialogs.kind == DialogKind.input: LineEdit {
+                height: 36px;
+                text <=> Dialogs.input;
+                accepted => { if (root.can-accept) { root.finish(); } }
+                init => { self.focus(); self.select-all(); }
+            }
+            if Dialogs.kind == DialogKind.games: VerticalLayout {
+                spacing: 6px;
+                for g in Dialogs.games: Tick { text: g.name + " (" + g.code + ")"; checked: g.visible; toggled(on) => { Dialogs.tick-game(g.id, on); } }
+            }
+            if root.large: AddMods { vertical-stretch: 1; }
+            if Dialogs.kind == DialogKind.files: ScrollView {
+                height: min(files.preferred-height, root.height - 180px);
+                content-width: self.visible-width;
+                content-height: files.preferred-height;
+                files := FileList { x: 0; width: parent.width - 12px; }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                if Dialogs.kind == DialogKind.add-mods: Text { text: Dialogs.picked + " selected"; color: Theme.faint; font-size: 12px; vertical-alignment: center; }
+                if Dialogs.kind != DialogKind.message && Dialogs.kind != DialogKind.files: PushButton { text: Dialogs.cancel-text; clicked => { Dialogs.kind = DialogKind.none; } }
+                if Dialogs.kind == DialogKind.confirm && Dialogs.other-text != "": PushButton { text: Dialogs.other-text; kind: ButtonKind.plain; clicked => { Dialogs.other(); } }
+                if Dialogs.kind != DialogKind.choose-mod: PushButton {
+                    text: Dialogs.kind == DialogKind.message ? "OK" : Dialogs.kind == DialogKind.files ? "Done" : Dialogs.confirm-text;
+                    kind: Dialogs.danger && Dialogs.kind == DialogKind.confirm ? ButtonKind.danger : ButtonKind.primary;
+                    enabled: root.can-accept;
+                    clicked => { root.finish(); }
+                }
+            }
+        }
+    }
+}
+
+export component DialogLayer inherits Rectangle {
+    if Dialogs.kind != DialogKind.none: Rectangle {
+        background: #05070bb8;
+        // Keeps clicks and scrolling away from the page behind
+        TouchArea { scroll-event => { accept } }
+        DialogCard { width: 100%; height: 100%; }
+    }
+}

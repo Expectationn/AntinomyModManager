@@ -1,0 +1,18 @@
+{
+  "said": [
+    "Größe 'und' Macht",
+    "groesse_macht.mod",
+    "groesse_macht",
+    "groesse_macht\\localization\\english\\groesse_macht_l_english.yml"
+  ],
+  "written": {
+    "groesse_macht.mod": "version=\"1.0\"\ntags={\n\t\"Fixes\"\n\t\"Total Conversion\"\n}\nname=\"Größe 'und' Macht\"\npicture=\"thumbnail.png\"\nsupported_version=\"1.12.*\"\npath=\"mod/groesse_macht\"\n",
+    "groesse_macht/.metadata/metadata.json": "{\n  \"name\": \"Gr\\u00f6\\u00dfe 'und' Macht\",\n  \"id\": \"antinomy.groesse_macht\",\n  \"version\": \"1.0\",\n  \"supported_game_version\": \"1.12.*\",\n  \"short_description\": \"\",\n  \"tags\": [\n    \"Fixes\",\n    \"Total Conversion\"\n  ],\n  \"relationships\": [],\n  \"game_custom_data\": {\n    \"multiplayer_synchronized\": true\n  },\n  \"game_id\": \"victoria3\",\n  \"picture\": \"thumbnail.png\"\n}",
+    "groesse_macht/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"scaffolded\",\r\n  \"game\": \"vic3\",\r\n  \"title\": \"Größe 'und' Macht\",\r\n  \"version\": \"1.0\"\r\n}",
+    "groesse_macht/common": null,
+    "groesse_macht/events/groesse_macht_events.txt": "﻿namespace = groesse_macht\n\ngroesse_macht.1 = {\n\ttype = country_event\n\ttitle = groesse_macht.1.t\n\tdesc = groesse_macht.1.d\n\tflavor = groesse_macht.1.f\n\tevent_image = {\n\t\tvideo = \"unspecified_video\"\n\t}\n\ticon = \"gfx/interface/icons/event_icons/event_default.dds\"\n\tduration = 3\n\n\toption = {\n\t\tname = groesse_macht.1.a\n\t\tdefault_option = yes\n\t}\n}\n",
+    "groesse_macht/gfx/interface": null,
+    "groesse_macht/localization/english/groesse_macht_l_english.yml": "﻿l_english:\n # Localization for Größe 'und' Macht\n groesse_macht_title:0 \"Größe 'und' Macht\"\n groesse_macht_desc:0 \"Created with Antinomy Mod Manager\"\n groesse_macht.1.t:0 \"Größe 'und' Macht\"\n groesse_macht.1.d:0 \"Your first event.\"\n groesse_macht.1.f:0 \"\"\n groesse_macht.1.a:0 \"Excellent.\"\n"
+  },
+  "deleted": []
+}

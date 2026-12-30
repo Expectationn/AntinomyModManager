@@ -1,0 +1,257 @@
+// One mod's page, used for LoversLab, the Steam Workshop and the mod websites.
+import { ScrollView } from "std-widgets.slint";
+import { Badge, ButtonKind, IconButton, Icons, Panel, PushButton, Theme } from "theme.slint";
+
+export enum BlockKind { text, heading, code, picture, label, line }
+export enum BlockFrame { none, quote, spoiler }
+
+export struct WebBlock {
+    kind: BlockKind,
+    frame: BlockFrame,
+    text: string,
+    styled: styled-text,
+    picture: image,
+    loaded: bool,
+    failed: bool,
+}
+
+export struct WebShot {
+    picture: image,
+    loaded: bool,
+    failed: bool,
+}
+
+export struct WebFact { name: string, value: string }
+
+// Which tab the open page belongs to
+export enum PageOf { none, adult, workshop, site }
+
+export global Page {
+    in property <PageOf> of;
+    in property <string> title;
+    in property <bool> loading;
+    in property <string> error;
+    in property <[WebFact]> facts;
+    in property <[WebBlock]> blocks;
+    in property <[WebShot]> shots;
+    in-out property <int> shot;
+    in-out property <bool> enlarged;
+    callback close;
+    callback retry;
+    callback open-in-browser;
+    callback open-link(string);
+}
+
+export component Progress inherits Rectangle {
+    in property <float> part;
+    height: 5px;
+    border-radius: 2.5px;
+    background: #ffffff24;
+    clip: true;
+    Rectangle { x: 0; width: parent.width * root.part; border-radius: 2.5px; background: Theme.accent-text; }
+}
+
+export component Notice inherits Rectangle {
+    in property <string> text;
+    height: 38px;
+    border-radius: 8px;
+    background: #f59e0b1f;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 9px;
+        VerticalLayout { alignment: center; Image { source: Icons.alert; colorize: Theme.warn; width: 16px; height: 16px; } }
+        Text { text: root.text; color: Theme.warn; font-size: 12px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+    }
+}
+
+export component Section inherits Panel {
+    in property <string> title;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        Text { text: root.title; color: Theme.text; font-size: 15px; font-weight: 600; }
+        @children
+    }
+}
+
+component Block inherits HorizontalLayout {
+    in property <WebBlock> item;
+    property <bool> framed: root.item.frame != BlockFrame.none;
+    if root.framed: Rectangle { width: 3px; background: root.item.frame == BlockFrame.spoiler ? Theme.warn : Theme.border-strong; }
+    Rectangle {
+        horizontal-stretch: 1;
+        background: root.framed ? #ffffff07 : transparent;
+        VerticalLayout {
+            padding-left: root.framed ? 12px : 0px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            if root.item.kind == BlockKind.text: StyledText {
+                text: root.item.styled;
+                default-color: #cbd5e1;
+                default-font-size: 13px;
+                link-color: Theme.accent-text;
+                link-clicked(link) => { Page.open-link(link); }
+            }
+            if root.item.kind == BlockKind.heading: StyledText {
+                text: root.item.styled;
+                default-color: Theme.text;
+                default-font-size: 17px;
+                link-color: Theme.accent-text;
+                link-clicked(link) => { Page.open-link(link); }
+            }
+            if root.item.kind == BlockKind.label: Text { text: root.item.text; color: root.item.frame == BlockFrame.spoiler ? Theme.warn : Theme.muted; font-size: 12px; font-weight: 700; wrap: word-wrap; }
+            if root.item.kind == BlockKind.code: Rectangle {
+                background: Theme.bar;
+                border-radius: 6px;
+                VerticalLayout {
+                    padding: 10px;
+                    Text { text: root.item.text; color: Theme.muted; font-family: "Consolas"; font-size: 12px; wrap: word-wrap; }
+                }
+            }
+            if root.item.kind == BlockKind.line: Rectangle { height: 1px; background: Theme.border; }
+            if root.item.kind == BlockKind.picture: picture-row := Rectangle {
+                property <length> natural: root.item.picture.width * 1px;
+                height: root.item.loaded ? shown.height : 60px;
+                shown := Image {
+                    x: 0;
+                    width: min(picture-row.width, picture-row.natural);
+                    height: picture-row.natural > 0px ? self.width * (root.item.picture.height / max(root.item.picture.width, 1)) : 0px;
+                    source: root.item.picture;
+                }
+                if !root.item.loaded: Rectangle {
+                    border-radius: 6px;
+                    background: Theme.bg;
+                    Text { text: root.item.failed ? "This picture could not be loaded" : "Loading picture…"; color: Theme.faint; font-size: 12px; }
+                }
+            }
+        }
+    }
+}
+
+component Gallery inherits Rectangle {
+    property <WebShot> current: Page.shots[Page.shot];
+    height: 318px;
+    VerticalLayout {
+        spacing: 8px;
+        Rectangle {
+            height: 260px;
+            border-radius: 10px;
+            background: Theme.well;
+            clip: true;
+            if root.current.loaded: Image { source: root.current.picture; width: 100%; height: 100%; image-fit: contain; }
+            if !root.current.loaded: Text {
+                text: Page.loading ? "Loading…" : Page.shots.length == 0 ? "No screenshots" : root.current.failed ? "This picture could not be loaded" : "Loading picture…";
+                color: Theme.faint;
+                font-size: 12px;
+            }
+            if root.current.loaded: TouchArea { mouse-cursor: pointer; clicked => { Page.enlarged = true; } }
+            if Page.shots.length > 1: Badge { x: parent.width - self.width - 8px; y: parent.height - self.height - 8px; text: (Page.shot + 1) + " / " + Page.shots.length; tint: #64748b; text-color: Theme.text; background: #0a0d12d9; }
+        }
+        if Page.shots.length > 1: ScrollView {
+            height: 50px;
+            content-width: max(self.width, strip.preferred-width);
+            content-height: 50px;
+            strip := HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                for s[i] in Page.shots: Rectangle {
+                    width: 72px;
+                    height: 46px;
+                    border-radius: 5px;
+                    border-width: Page.shot == i ? 2px : 1px;
+                    border-color: Page.shot == i ? Theme.accent : Theme.border;
+                    background: Theme.bar;
+                    clip: true;
+                    if s.loaded: Image { source: s.picture; width: parent.width - 4px; height: parent.height - 4px; image-fit: cover; }
+                    TouchArea { mouse-cursor: pointer; clicked => { Page.shot = i; } }
+                }
+            }
+        }
+    }
+}
+
+// Everything behind and over a mod's page: keys, the mouse's Back button, and the enlarged picture.
+export component PageShell inherits FocusScope {
+    property <WebShot> current: Page.shots[Page.shot];
+    init => { self.focus(); }
+    function step(by: int) {
+        if (Page.shots.length > 0) { Page.shot = mod(Page.shot + by + Page.shots.length, Page.shots.length); }
+    }
+    key-pressed(e) => {
+        if (e.text == Key.Escape) {
+            if (Page.enlarged) { Page.enlarged = false; } else { Page.close(); }
+            return accept;
+        }
+        if (e.text == Key.LeftArrow) { root.step(-1); return accept; }
+        if (e.text == Key.RightArrow) { root.step(1); return accept; }
+        reject
+    }
+
+    Rectangle { background: Theme.bg; }
+    // The mouse's Back button; also keeps clicks away from the list behind
+    TouchArea {
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.back && e.kind == PointerEventKind.down) { Page.close(); }
+        }
+        scroll-event => { accept }
+    }
+    @children
+    if Page.enlarged: Rectangle {
+        background: #05070bf0;
+        TouchArea { clicked => { Page.enlarged = false; } scroll-event => { accept } }
+        Image { source: root.current.picture; width: parent.width - 130px; height: parent.height - 40px; image-fit: contain; }
+        if Page.shots.length > 1: IconButton { x: 16px; width: 40px; height: 40px; icon: Icons.back; tint: white; tip: "Previous"; clicked => { root.step(-1); } }
+        if Page.shots.length > 1: IconButton { x: parent.width - 56px; width: 40px; height: 40px; icon: Icons.next; tint: white; tip: "Next"; clicked => { root.step(1); } }
+        IconButton { x: parent.width - 46px; y: 10px; icon: Icons.close; tint: white; tip: "Close (Esc)"; clicked => { Page.enlarged = false; } }
+    }
+}
+
+export component BackAndTitle inherits HorizontalLayout {
+    spacing: 10px;
+    horizontal-stretch: 1;
+    PushButton { text: "Back"; icon: Icons.back; has-icon: true; kind: ButtonKind.plain; tip: "Back to the list (Esc)"; clicked => { Page.close(); } }
+    Text { text: Page.title; color: Theme.text; font-size: 18px; font-weight: 700; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+}
+
+// The pictures, facts and description. Children go between them.
+export component PageBody inherits ScrollView {
+    vertical-stretch: 1;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: body.preferred-height;
+    body := VerticalLayout {
+        width: parent.width;
+        padding-right: 14px;
+        spacing: 12px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 12px;
+            Gallery { width: 460px; }
+            Section {
+                title: "Information";
+                horizontal-stretch: 1;
+                for fact in Page.facts: HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: fact.name; color: Theme.faint; font-size: 12px; width: 110px; }
+                    Text { text: fact.value; color: Theme.text; font-size: 12px; font-weight: 600; wrap: word-wrap; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+        @children
+        Section {
+            title: "Description & Details";
+            if Page.loading: Text { text: "Loading the mod's page…"; color: Theme.faint; font-size: 12px; }
+            if Page.error != "": HorizontalLayout {
+                spacing: 10px;
+                Text { text: Page.error; color: Theme.bad; font-size: 12px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                PushButton { text: "Try Again"; kind: ButtonKind.plain; clicked => { Page.retry(); } }
+            }
+            if !Page.loading && Page.error == "" && Page.blocks.length == 0: Text { text: "No description provided."; color: Theme.faint; font-size: 12px; }
+            VerticalLayout {
+                for b in Page.blocks: Block { item: b; }
+            }
+        }
+    }
+}

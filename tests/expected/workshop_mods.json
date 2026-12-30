@@ -1,0 +1,132 @@
+{
+  "said": [
+    [
+      [
+        "18",
+        "By SteamCMD",
+        "3",
+        "Any",
+        "",
+        false
+      ],
+      [
+        "13",
+        "From \"meta\"",
+        "9",
+        "1.9",
+        ".metadata/thumbnail.png",
+        false
+      ],
+      [
+        "17",
+        "Second choice",
+        "1.0",
+        "Any",
+        "",
+        false
+      ],
+      [
+        "12",
+        "Workshop Mod 12",
+        "1.0",
+        "1.*",
+        "preview.png",
+        false
+      ],
+      [
+        "14",
+        "Workshop Mod 14",
+        "1.0",
+        "Any",
+        "",
+        false
+      ],
+      [
+        "16",
+        "zebra",
+        "1.0",
+        "Any",
+        "",
+        true
+      ],
+      [
+        "11",
+        "Été",
+        "1.2",
+        "Any",
+        "p.png",
+        false
+      ]
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      [
+        "18",
+        "By SteamCMD",
+        "3",
+        "Any",
+        "",
+        true
+      ],
+      [
+        "13",
+        "From \"meta\"",
+        "9",
+        "1.9",
+        ".metadata/thumbnail.png",
+        true
+      ],
+      [
+        "17",
+        "Second choice",
+        "1.0",
+        "Any",
+        "",
+        true
+      ],
+      [
+        "12",
+        "Workshop Mod 12",
+        "1.0",
+        "1.*",
+        "preview.png",
+        true
+      ],
+      [
+        "14",
+        "Workshop Mod 14",
+        "1.0",
+        "Any",
+        "",
+        false
+      ],
+      [
+        "16",
+        "zebra",
+        "1.0",
+        "Any",
+        "",
+        true
+      ],
+      [
+        "11",
+        "Été",
+        "1.2",
+        "Any",
+        "p.png",
+        true
+      ]
+    ]
+  ],
+  "written": {
+    "mod/ugc_11.mod": "﻿version=\"1.2\"\r\nname=\"Été\"\r\npicture=\"p.png\"\r\nsupported_version=\"Any\"\r\npath=\"<HERE-SLASHES>/ws/1158310/11\"\r\nremote_file_id=\"11\"\r\n",
+    "mod/ugc_12.mod": "﻿name=\"Workshop Mod 12\"\r\nsupported_version=\"1.*\"\r\nversion=\"1.0\"\r\npath=\"<HERE-SLASHES>/ws/1158310/12\"\r\nremote_file_id=\"12\"\r\npicture=\"preview.png\"\r\n",
+    "mod/ugc_13.mod": "﻿name=\"From \"meta\"\"\r\nversion=\"9\"\r\nsupported_version=\"1.9\"\r\npath=\"<HERE-SLASHES>/ws/1158310/13\"\r\nremote_file_id=\"13\"\r\npicture=\".metadata/thumbnail.png\"\r\n",
+    "mod/ugc_17.mod": "﻿name=\"\"\r\nversion=\"\"\r\nsupported_version=\"Any\"\r\npath=\"<HERE-SLASHES>/ws/1158310/17\"\r\nremote_file_id=\"17\"\r\n",
+    "mod/ugc_18.mod": "﻿name=\"By SteamCMD\"\r\nversion=\"3\"\r\nsupported_version=\"Any\"\r\npath=\"<HERE-SLASHES>/AntinomyModManager/tools/steamcmd/steamapps/workshop/content/1158310/18\"\r\nremote_file_id=\"18\"\r\n"
+  },
+  "deleted": []
+}

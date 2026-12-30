@@ -1,0 +1,27 @@
+{
+  "said": [
+    [
+      "loose.mod",
+      "bare.mod",
+      "ugc_16.mod",
+      "ugc_13.mod",
+      "ugc_12.mod",
+      "ugc_11.mod",
+      "nopath.mod",
+      "Größe.mod",
+      "away.mod",
+      "missing.mod"
+    ],
+    "Successfully wrote 7 enabled mods to content_load.json",
+    "Game data path is not configured."
+  ],
+  "written": {
+    "data/content_load.json": "{\r\n  \"enabledMods\": [\r\n    {\r\n      \"path\": \"<HERE-ESCAPED>\\\\data\\\\mod\\\\loose\"\r\n    },\r\n    {\r\n      \"path\": \"<HERE-ESCAPED>\\\\data\\\\mod\\\\bare\"\r\n    },\r\n    {\r\n      \"path\": \"<HERE-ESCAPED>\\\\ws\\\\13\"\r\n    },\r\n    {\r\n      \"path\": \"<HERE-ESCAPED>\\\\ws\\\\12\"\r\n    },\r\n    {\r\n      \"path\": \"<HERE-ESCAPED>\\\\ws\\\\11\"\r\n    },\r\n    {\r\n      \"path\": \"<HERE-ESCAPED>\\\\data\\\\mod\\\\Gr\\u00f6\\u00dfe\"\r\n    },\r\n    {\r\n      \"path\": \"C:\\\\Somewhere\\\\else\"\r\n    }\r\n  ],\r\n  \"disabledDLC\": [],\r\n  \"enabledUGC\": []\r\n}",
+    "data/mod/bare.mod": "﻿name=\"bare\"\r\nversion=\"1.0\"\r\nsupported_version=\"Any\"\r\npath=\"mod/bare\"\r\n",
+    "data/mod/loose.mod": "﻿name=\"Loose\"\r\nversion=\"2\"\r\nsupported_version=\"Any\"\r\npath=\"mod/loose\"\r\npicture=\".metadata/thumbnail.png\"\r\n",
+    "data/mod/ugc_11.mod": "﻿version=\"1.2\"\r\nname=\"Été $1\"\r\npath=\"<HERE-SLASHES>/ws/11\"\r\npicture=\"p.png\"\r\nsupported_version=\"Any\"\r\nremote_file_id=\"11\"\r\n",
+    "data/mod/ugc_12.mod": "﻿name=\"Workshop Mod 12\"\r\nsupported_version=\"1.*\"\r\ntags={\r\n\t\"Fixes\"\r\n}\r\nversion=\"1.0\"\r\npath=\"<HERE-SLASHES>/ws/12\"\r\nremote_file_id=\"12\"\r\npicture=\"preview.png\"\r\n",
+    "data/mod/ugc_13.mod": "﻿name=\"From \"meta\"\"\r\nversion=\"9\"\r\nsupported_version=\"1.9\"\r\npath=\"<HERE-SLASHES>/ws/13\"\r\nremote_file_id=\"13\"\r\n"
+  },
+  "deleted": []
+}

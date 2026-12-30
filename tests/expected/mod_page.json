@@ -1,0 +1,181 @@
+{
+  "said": {
+    "text": "What it does\nAdds bold and (*tight*) [x] & a link .\nSecond line * not_a_list # 1. no.\nOne\nTwo x < `y`\nNested\nAgain\nHi 😀\nafter\n▸ Known bugs\nNone <yet>\n❝ Bob said:\nGreat mod\nline 1\nline 2\nOrange dark under gone\nMirror: https://mega.nz/file/AbCd1234#Key_-Key and folder",
+    "pictures": [
+      "https://www.loverslab.com/uploads/inline.png",
+      "https://www.loverslab.com/uploads/full.jpg",
+      "https://www.loverslab.com/uploads/spoiler.png"
+    ],
+    "screenshots": [
+      "https://static.loverslab.com/screenshots/one.jpg",
+      "https://static.loverslab.com/screenshots/one_thumb.jpg",
+      "https://www.loverslab.com/uploads/three.png",
+      "https://static.loverslab.com/screenshots/four.gif",
+      "https://www.loverslab.com/uploads/inline.png",
+      "https://www.loverslab.com/uploads/full.jpg",
+      "https://www.loverslab.com/uploads/spoiler.png"
+    ],
+    "version": "1.4.2b",
+    "options": [
+      {
+        "ok": true,
+        "one": false,
+        "files": [
+          [
+            "Better Banners 1.10.zip",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download&r=2&confirm=1&t=1&csrfKey=feedfeedfeedfeedfeed",
+            "3 MB • 1 day ago"
+          ],
+          [
+            "Better Banners 1.2.zip",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download&r=1&confirm=1&t=1&csrfKey=feedfeedfeedfeedfeed",
+            "1.5 MB • 2 days ago"
+          ],
+          [
+            "Better Banners & Flags file 3",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download&r=3&confirm=1&t=1&csrfKey=feedfeedfeedfeedfeed",
+            ""
+          ],
+          [
+            "Better Banners & Flags #1.zip",
+            "https://mega.nz/file/AbCd1234#Key_-Key",
+            "MEGA.nz File"
+          ],
+          [
+            "Better Banners & Flags (MEGA Folder #2)",
+            "https://mega.nz/folder/Fold1234#FKey",
+            "MEGA.nz Folder"
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "Mod 1.3.7z",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download&r=2&confirm=1&t=1&csrfKey=feedfeedfeedfeedfeed",
+            ""
+          ],
+          [
+            "Mod 1.2.zip",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download&r=1&confirm=1&t=1&csrfKey=feedfeedfeedfeedfeed",
+            ""
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "Row",
+            "https://www.loverslab.com/files/file/1-x/?do=download&r=9&confirm=1&t=1&csrfKey=abcdef0123",
+            "4 KB"
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "Main file",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download&r=77&confirm=1&t=1&csrfKey=abcdef0123",
+            ""
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "Better Banners & Flags",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download&confirm=1&t=1&csrfKey=abcdef0123",
+            ""
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "Ünï c+d.zip",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download",
+            ""
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "A & B=1+2.7z",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download",
+            ""
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "Better Banners & Flags.zip",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download",
+            ""
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "Better Banners & Flags.zip",
+            "https://mega.nz/file/Zz11#Kk22",
+            "MEGA.nz File"
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": true,
+        "one": true,
+        "files": [
+          [
+            "Better Banners & Flags",
+            "https://www.loverslab.com/files/file/12345-better-banners/?do=download&confirm=1&t=1&csrfKey=abcdef0123",
+            ""
+          ]
+        ],
+        "sign_in": false
+      },
+      {
+        "ok": false,
+        "one": false,
+        "files": [],
+        "sign_in": true
+      },
+      {
+        "ok": false,
+        "one": false,
+        "files": [],
+        "sign_in": false
+      }
+    ]
+  },
+  "written": {},
+  "deleted": []
+}

@@ -1,0 +1,229 @@
+import { ScrollView } from "std-widgets.slint";
+import { Badge, ButtonKind, IconButton, Icons, PushButton, Theme, Tip, Tips } from "theme.slint";
+import { Playsets, PlaysetsPage, PlaysetRow, Edge } from "playsets.slint";
+import { Mods, ModsPage, ModRow } from "mods.slint";
+import { Page, PageOf, WebBlock, WebShot, WebFact, BlockKind, BlockFrame } from "modpage.slint";
+import { Web, WebPage, WebCard, WebFile, WebStatus } from "web.slint";
+import { Workshop, WorkshopPage, WorkCard, WorkState } from "workshop.slint";
+import { Downloads, DownloadsPage, DownloadRow, DownloadState } from "downloads.slint";
+import { Sites, SitePage, SiteTab, SiteGo } from "sites.slint";
+import { Settings, SettingsPage, GameTick, SiteTick, PathKind } from "settings.slint";
+import { Tools, ToolsPage, Tool, Tone, Conflicts, ConflictMode, ConflictRow, DiffKind, DiffRow, Creator, Choice, Checker, CheckCard, ReportKind, ReportRow, Logs, LogRow, Texts } from "tools.slint";
+import { Dialogs, DialogLayer, DialogKind, PickRow } from "dialogs.slint";
+
+export { Playsets, PlaysetRow, Edge, Mods, ModRow, Web, WebCard, WebFile, WebBlock, WebShot, WebFact, WebStatus, BlockKind, BlockFrame, Page, PageOf, Workshop, WorkCard, WorkState, Downloads, DownloadRow, DownloadState, Settings, GameTick, SiteTick, PathKind, Sites, SiteTab, SiteGo, Dialogs, DialogKind, PickRow, Tools, Tool, Tone, Conflicts, ConflictMode, ConflictRow, DiffKind, DiffRow, Creator, Choice, Checker, CheckCard, ReportKind, ReportRow, Logs, LogRow, Texts }
+
+export struct GameButton {
+    id: string,
+    code: string,
+    name: string,
+    icon: image,
+    has-icon: bool,
+    accent: color,
+    active: bool,
+}
+
+export enum Tab { playsets, mods, tools, workshop, site, adult, downloads, settings }
+
+export global Shell {
+    in property <[GameButton]> games;
+    in property <string> game-name;
+    in property <string> game-code;
+    in property <string> app-id;
+    in property <color> accent;
+    in property <bool> scanning;
+    in property <bool> workshop-tab;
+    in property <bool> adult-tab;
+    in property <int> active-downloads;
+    in-out property <Tab> tab: Tab.playsets;
+    callback switch-game(string);
+    callback choose-games;
+    callback tab-opened(Tab);
+}
+
+component GameTile inherits Rectangle {
+    in property <GameButton> game;
+    height: 56px;
+    accessible-role: button;
+    accessible-label: root.game.name;
+    accessible-action-default => { Shell.switch-game(root.game.id); }
+
+    Rectangle {
+        x: 0;
+        width: 4px;
+        height: root.game.active ? 34px : touch.has-hover ? 14px : 0px;
+        border-radius: 2px;
+        background: root.game.accent;
+        animate height { duration: 120ms; easing: ease-out; }
+    }
+    Rectangle {
+        width: 48px;
+        height: 48px;
+        border-radius: 11px;
+        border-width: root.game.active ? 2px : 1px;
+        border-color: root.game.active ? root.game.accent : touch.has-hover ? Theme.border-strong : Theme.border;
+        background: root.game.active ? root.game.accent.with-alpha(0.18) : touch.has-hover ? Theme.surface-hover : Theme.surface;
+        opacity: root.game.active || touch.has-hover ? 1 : 0.72;
+        if root.game.has-icon: Image { source: root.game.icon; width: 34px; height: 34px; }
+        if !root.game.has-icon: Text { text: root.game.code; color: Theme.text; font-size: 11px; font-weight: 800; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Shell.switch-game(root.game.id); } }
+    Tooltip { Tip { text: root.game.name; } }
+}
+
+component TabBase inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    width: name.preferred-width + 26px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    name := Text {
+        text: root.text;
+        color: root.selected ? Theme.text : touch.has-hover ? Theme.text : Theme.muted;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 13px;
+        y: parent.height - self.height;
+        width: parent.width - 26px;
+        height: 3px;
+        border-top-left-radius: 2px;
+        border-top-right-radius: 2px;
+        background: root.selected ? Shell.accent.brighter(0.5) : touch.has-hover ? Theme.border-strong : transparent;
+    }
+}
+
+component TabButton inherits TabBase {
+    in property <Tab> tab;
+    selected: Shell.tab == root.tab;
+    clicked => {
+        Shell.tab = root.tab;
+        Shell.tab-opened(root.tab);
+    }
+}
+
+component SiteButton inherits TabBase {
+    in property <SiteTab> site;
+    text: root.site.name;
+    selected: Shell.tab == Tab.site && Sites.current == root.site.id;
+    clicked => { Sites.open(root.site.id); }
+}
+
+// The tabs that are always there, at the right end of the top bar
+component CornerTab inherits PushButton {
+    in property <Tab> tab;
+    has-icon: true;
+    selected: Shell.tab == root.tab;
+    clicked => {
+        Shell.tab = root.tab;
+        Shell.tab-opened(root.tab);
+    }
+}
+
+export component App inherits Window {
+    title: "Antinomy Mod Manager";
+    icon: @image-url("icons/app.png");
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 960px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-family: "Segoe UI";
+
+    // The browser draws in front of everything, so it goes away while a dialog is open
+    property <bool> site-shown: Shell.tab == Tab.site && Sites.website && Dialogs.kind == DialogKind.none;
+    changed site-shown => { Sites.show(self.site-shown); }
+    property <bool> dialog-open: Dialogs.kind != DialogKind.none;
+    changed dialog-open => { Tips.off = self.dialog-open; }
+
+    HorizontalLayout {
+        Rectangle {
+            width: 74px;
+            background: Theme.bar;
+            VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 8px;
+                for g in Shell.games: GameTile { game: g; }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: center;
+                    IconButton { icon: Icons.plus; tip: "Choose which games are shown"; width: 38px; height: 38px; icon-size: 18px; clicked => { Shell.choose-games(); } }
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Rectangle {
+                height: 54px;
+                background: Theme.bar;
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 16px;
+                    spacing: 6px;
+                    Text { text: Shell.game-name; color: Theme.text; font-size: 18px; font-weight: 700; vertical-alignment: center; overflow: elide; min-width: 60px; }
+                    if Shell.scanning: Text { text: "  Scanning mods…"; color: Theme.faint; font-size: 12px; vertical-alignment: center; }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 6px;
+                            CornerTab { text: Shell.active-downloads > 0 ? "Downloads (" + Shell.active-downloads + ")" : "Downloads"; icon: Icons.download; tab: Tab.downloads; }
+                            CornerTab { text: "Settings"; icon: Icons.settings; tab: Tab.settings; }
+                            Rectangle { width: 1px; background: Theme.border; }
+                            PushButton {
+                                text: Playsets.debug-mode ? "Debug On" : "Debug";
+                                icon: Icons.bug;
+                                has-icon: true;
+                                selected: Playsets.debug-mode;
+                                selected-color: #f59e0b;
+                                tip: "Start the game with -debug_mode (console and detailed error logs)";
+                                clicked => { Playsets.set-debug(!Playsets.debug-mode); }
+                            }
+                            PushButton { text: Playsets.launch-text; icon: Icons.play; has-icon: true; kind: ButtonKind.success; tip: "Save the load order of the active playset and start the game"; clicked => { Playsets.launch(); } }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 40px;
+                background: Theme.bar;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding-left: 5px;
+                    alignment: start;
+                    TabButton { text: "Playsets"; tab: Tab.playsets; }
+                    TabButton { text: "Mods"; tab: Tab.mods; }
+                    TabButton { text: "Mod Tools"; tab: Tab.tools; }
+                    // What follows is where mods come from
+                    if Shell.workshop-tab || Shell.adult-tab || Sites.tabs.length > 0: Rectangle { width: 17px; Rectangle { width: 1px; height: 18px; background: Theme.border-strong; } }
+                    if Shell.workshop-tab: TabButton { text: "Steam Workshop"; tab: Tab.workshop; }
+                    for site in Sites.tabs: SiteButton { site: site; }
+                    if Shell.adult-tab: TabButton { text: "Adult Mods (18+)"; tab: Tab.adult; }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if Shell.tab == Tab.playsets: PlaysetsPage { width: 100%; height: 100%; }
+                if Shell.tab == Tab.mods: ModsPage { width: 100%; height: 100%; }
+                if Shell.tab == Tab.tools: ToolsPage { width: 100%; height: 100%; }
+                if Shell.tab == Tab.workshop: WorkshopPage { width: 100%; height: 100%; }
+                if Shell.tab == Tab.site: SitePage { width: 100%; height: 100%; }
+                if Shell.tab == Tab.adult: WebPage { width: 100%; height: 100%; }
+                if Shell.tab == Tab.downloads: DownloadsPage { width: 100%; height: 100%; }
+                if Shell.tab == Tab.settings: SettingsPage { width: 100%; height: 100%; }
+            }
+        }
+    }
+
+    DialogLayer { width: 100%; height: 100%; }
+}

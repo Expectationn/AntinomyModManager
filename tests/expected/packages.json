@@ -1,0 +1,213 @@
+{
+  "said": [
+    [
+      [
+        [
+          "ok",
+          "Thumbnail thumbnail.png is 2 KB (Workshop limit 1 MB)."
+        ],
+        [
+          "warning",
+          "4 development file(s) will be left out of the package (e.g. .pdx_loader.json)."
+        ],
+        [
+          "ok",
+          "10 file(s) will be packaged."
+        ]
+      ],
+      10,
+      {
+        "alpha/descriptor.mod": [
+          3876594120,
+          8
+        ],
+        "alpha/README.txt": [
+          3504355690,
+          8
+        ],
+        "alpha/thumbnail.png": [
+          1349680267,
+          8
+        ],
+        "alpha/common/defines/00_a.txt": [
+          754078797,
+          8
+        ],
+        "alpha/common/traits/01_a.txt": [
+          2301492309,
+          8
+        ],
+        "alpha/events/e.txt": [
+          1919666023,
+          8
+        ],
+        "alpha/gfx/part.dds": [
+          4222865307,
+          8
+        ],
+        "alpha/gfx/same.dds": [
+          1370924619,
+          8
+        ],
+        "alpha/gui/new.gui": [
+          2903957634,
+          8
+        ],
+        "alpha/in_game/common/x/a.txt": [
+          1841361176,
+          8
+        ],
+        "alpha.mod": [
+          3876594120,
+          8
+        ]
+      }
+    ],
+    [
+      [
+        [
+          "warning",
+          "Descriptor has no version."
+        ],
+        [
+          "warning",
+          "Descriptor has no supported game version."
+        ],
+        [
+          "error",
+          "Thumbnail is 1074 KB; Steam Workshop rejects previews over 1 MB."
+        ],
+        [
+          "warning",
+          "1 development file(s) will be left out of the package (e.g. .git/config.txt)."
+        ],
+        [
+          "ok",
+          "9 file(s) will be packaged."
+        ]
+      ],
+      9,
+      {
+        "beta/descriptor.mod": [
+          1547542249,
+          8
+        ],
+        "beta/README.txt": [
+          2408645731,
+          8
+        ],
+        "beta/.metadata/metadata.json": [
+          3101968457,
+          8
+        ],
+        "beta/art/big.png": [
+          2858423102,
+          8
+        ],
+        "beta/Common/Defines/00_A.txt": [
+          496403075,
+          8
+        ],
+        "beta/Common/traits/02_b.txt": [
+          1489225524,
+          8
+        ],
+        "beta/gfx/part.dds": [
+          2417345292,
+          8
+        ],
+        "beta/gui/new.gui": [
+          2633955871,
+          8
+        ],
+        "beta/gui/only.gui": [
+          4225443349,
+          8
+        ],
+        "beta.mod": [
+          3313334662,
+          8
+        ]
+      }
+    ],
+    [
+      [
+        [
+          "error",
+          "The mod's content folder is missing on disk."
+        ]
+      ],
+      "The mod's content folder is missing on disk.",
+      {}
+    ],
+    [
+      [
+        [
+          "error",
+          ".metadata/metadata.json is not valid JSON."
+        ],
+        [
+          "warning",
+          "No thumbnail (thumbnail.png); the launcher and Workshop show a blank image."
+        ],
+        [
+          "warning",
+          "1 development file(s) will be left out of the package (e.g. .git/config.txt)."
+        ],
+        [
+          "ok",
+          "10 file(s) will be packaged."
+        ]
+      ],
+      10,
+      {
+        "gamma/descriptor.mod": [
+          1981014125,
+          8
+        ],
+        "gamma/README.txt": [
+          3292778609,
+          8
+        ],
+        "gamma/.metadata/metadata.json": [
+          366298937,
+          8
+        ],
+        "gamma/common/defines/00_a.txt": [
+          3350825672,
+          8
+        ],
+        "gamma/common/traits/02_B2.txt": [
+          375227548,
+          8
+        ],
+        "gamma/common/traits/broken.txt": [
+          1295775570,
+          8
+        ],
+        "gamma/events/e.txt": [
+          2635766577,
+          8
+        ],
+        "gamma/gfx/part.dds": [
+          4222865307,
+          8
+        ],
+        "gamma/gfx/same.dds": [
+          1370924619,
+          8
+        ],
+        "gamma/in_game/common/x/b.txt": [
+          2368222555,
+          8
+        ],
+        "gamma.mod": [
+          161186448,
+          8
+        ]
+      }
+    ]
+  ],
+  "written": {},
+  "deleted": []
+}

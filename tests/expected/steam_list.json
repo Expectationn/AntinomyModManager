@@ -1,0 +1,37 @@
+{
+  "said": [
+    61,
+    3,
+    [
+      [
+        "3000000001",
+        "Better <Banners> & More",
+        "https://images.example/1/",
+        "76561190000000001",
+        12345,
+        777,
+        "Banners.",
+        1798329600,
+        [
+          "Graphics",
+          "fix"
+        ]
+      ],
+      [
+        "3000000002",
+        "Workshop Mod 3000000002",
+        "",
+        "76561190000000002",
+        0,
+        0,
+        "",
+        0,
+        []
+      ]
+    ]
+  ],
+  "written": {
+    "AntinomyModManager": null
+  },
+  "deleted": []
+}

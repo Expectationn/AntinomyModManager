@@ -1,0 +1,397 @@
+import { ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { DialogKind, Dialogs } from "dialogs.slint";
+import { ButtonKind, Badge, IconButton, Icons, PushButton, Segments, Theme, Thumb, Tick } from "theme.slint";
+import { Mods } from "mods.slint";
+
+export struct PlaysetRow {
+    file: string,
+    number: int,
+    title: string,
+    meta: string,
+    enabled: bool,
+    missing: bool,
+    selected: bool,
+    first: bool,
+    last: bool,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export enum Edge { top, up, down, bottom }
+
+export global Playsets {
+    in property <[string]> names;
+    // Two-way, since the drop-down writes its own index whenever the names change
+    in-out property <int> active;
+    in property <[PlaysetRow]> rows;
+    in property <string> counts;
+    in property <string> empty-text;
+    in-out property <string> query;
+    in property <int> filter;
+    in property <int> selected;
+    in property <string> undo-tip;
+    in property <string> redo-tip;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <string> status: "Ready";
+    in property <bool> status-error;
+    in property <string> save-text: "Auto-save active";
+    in property <bool> save-error;
+    in property <bool> debug-mode;
+    in property <string> launch-text;
+    // Set once by the app: drags only start if there is something to carry
+    in property <data-transfer> drag-data;
+    in property <string> drag-label;
+    // Raised to bring a row into view
+    in property <int> reveal-row;
+    in property <int> reveal-count;
+
+    callback choose(int);
+    callback create;
+    callback duplicate;
+    callback rename;
+    callback delete;
+    callback import-file;
+    callback export-file;
+    callback add-mods;
+    callback install;
+
+    callback search(string);
+    callback set-filter(int);
+    callback enable-all(bool);
+    callback undo;
+    callback redo;
+
+    callback click-row(string, bool, bool);
+    callback enable(string, bool);
+    callback move-row(string, Edge);
+    callback open-folder(string);
+    callback remove-row(string);
+
+    callback begin-drag(string);
+    pure callback can-drop(int) -> bool;
+    callback drop(int);
+
+    callback clear-selection;
+    callback select-all;
+    callback enable-selected(bool);
+    callback toggle-selected;
+    callback remove-selected;
+    callback move-selected(Edge);
+    callback move-cursor(bool, bool);
+
+    callback save-now;
+    callback open-logs;
+    callback set-debug(bool);
+    callback launch;
+}
+
+component RowCard inherits Rectangle {
+    in property <PlaysetRow> item;
+    in property <bool> dragged;
+    callback pressed;
+    callback clicked;
+
+    height: 62px;
+    opacity: root.dragged ? 0.4 : 1;
+    property <bool> hovered: area.has-hover || tools.has-hover;
+
+    card := Rectangle {
+        y: 0;
+        height: 58px;
+        border-radius: 8px;
+        clip: true;
+        background: root.item.selected ? (root.hovered ? Theme.picked-hover : Theme.picked)
+            : root.hovered ? Theme.surface-hover
+            : root.item.enabled ? Theme.surface : #13161c;
+
+        if root.item.missing: Rectangle { x: 0; width: 3px; background: #ef4444; }
+
+        // Behind the row's controls, so those keep their own clicks
+        DragArea {
+            allow-move: true;
+            data: Playsets.drag-data;
+            area := TouchArea {
+                property <bool> ctrl;
+                property <bool> shift;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        self.ctrl = e.modifiers.control;
+                        self.shift = e.modifiers.shift;
+                        root.pressed();
+                    }
+                }
+                clicked => {
+                    Playsets.click-row(root.item.file, self.ctrl, self.shift);
+                    root.clicked();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 10px;
+
+            VerticalLayout {
+                alignment: center;
+                Image { source: Icons.grip; colorize: root.hovered ? Theme.faint : #3d4656; width: 16px; height: 16px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text { width: 26px; text: root.item.number; color: root.item.enabled ? Theme.muted : #5d6675; font-size: 13px; font-weight: 600; horizontal-alignment: right; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Thumb { source: root.item.thumb; loaded: root.item.has-thumb; opacity: root.item.enabled ? 1 : 0.5; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Tick {
+                    checked: root.item.enabled;
+                    label: root.item.title;
+                    toggled(on) => { Playsets.enable(root.item.file, on); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text {
+                        text: root.item.title;
+                        color: root.item.enabled ? Theme.text : Theme.faint;
+                        font-size: 14px;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if root.item.missing: Badge { text: "Missing on Disk"; tint: #ef4444; text-color: Theme.bad; }
+                }
+                Text { text: root.item.meta; color: Theme.faint; font-size: 12px; overflow: elide; }
+            }
+            Rectangle {
+                width: buttons.preferred-width;
+                tools := TouchArea {
+                    buttons := HorizontalLayout {
+                        spacing: 2px;
+                        // Out of the way until the row is pointed at
+                        visible: root.hovered || root.item.selected;
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.top; tip: "Move to top"; enabled: !root.item.first; clicked => { Playsets.move-row(root.item.file, Edge.top); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.up; tip: "Move up"; enabled: !root.item.first; clicked => { Playsets.move-row(root.item.file, Edge.up); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.down; tip: "Move down"; enabled: !root.item.last; clicked => { Playsets.move-row(root.item.file, Edge.down); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.bottom; tip: "Move to bottom"; enabled: !root.item.last; clicked => { Playsets.move-row(root.item.file, Edge.bottom); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.folder; tip: "Open mod folder"; enabled: !root.item.missing; clicked => { Playsets.open-folder(root.item.file); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.close; tip: "Remove from this playset (keeps the mod on disk)"; danger: true; icon-size: 14px; clicked => { Playsets.remove-row(root.item.file); } } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ModList inherits Rectangle {
+    out property <bool> dragging: drop-area.has-drag;
+    property <length> row-height: 62px;
+    property <length> edge: 44px;
+    property <length> pointer;
+    property <string> pressed-file;
+    property <int> slot;
+    property <bool> slot-ok;
+    property <bool> drag-seen;
+    property <int> reveal: Playsets.reveal-count;
+
+    // So the shortcuts work right away, and again after a dialog closes
+    property <bool> free: Dialogs.kind == DialogKind.none;
+    init => { keys.focus(); }
+    changed free => { if (self.free) { keys.focus(); } }
+
+    changed reveal => { list.ensure-row-visible(Playsets.reveal-row, ScrollBehavior.instant); }
+
+    public function take-focus() { keys.focus(); }
+
+    function find-slot() {
+        root.slot = clamp(round((root.pointer - list.content-y) / root.row-height), 0, Playsets.rows.length);
+        root.slot-ok = Playsets.can-drop(root.slot);
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.modifiers.control && (e.text == "a" || e.text == "A")) { Playsets.select-all(); return accept; }
+            if (e.text == Key.Escape && Playsets.selected > 0) { Playsets.clear-selection(); return accept; }
+            if (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                if (e.modifiers.alt) {
+                    Playsets.move-selected(e.text == Key.UpArrow ? Edge.up : Edge.down);
+                } else {
+                    Playsets.move-cursor(e.text == Key.DownArrow, e.modifiers.shift);
+                }
+                return accept;
+            }
+            if (e.modifiers.alt && e.text == Key.Home) { Playsets.move-selected(Edge.top); return accept; }
+            if (e.modifiers.alt && e.text == Key.End) { Playsets.move-selected(Edge.bottom); return accept; }
+            if (e.text == " ") { Playsets.toggle-selected(); return accept; }
+            if (e.text == Key.Delete) { Playsets.remove-selected(); return accept; }
+            reject
+        }
+
+        drop-area := DropArea {
+            can-drop(e) => {
+                if (!root.drag-seen) {
+                    root.drag-seen = true;
+                    Playsets.begin-drag(root.pressed-file);
+                }
+                root.pointer = e.position.y;
+                root.find-slot();
+                return DragAction.move;
+            }
+            dropped(e) => {
+                root.pointer = e.position.y;
+                root.find-slot();
+                if (root.slot-ok) { Playsets.drop(root.slot); }
+                return DragAction.move;
+            }
+
+            TouchArea { clicked => { Playsets.clear-selection(); keys.focus(); } }
+
+            list := ListView {
+                for entry in Playsets.rows: RowCard {
+                    item: entry;
+                    dragged: drop-area.has-drag && entry.selected;
+                    pressed => {
+                        root.drag-seen = false;
+                        root.pressed-file = entry.file;
+                    }
+                    clicked => { keys.focus(); }
+                }
+            }
+
+            if drop-area.has-drag && root.slot-ok: Rectangle {
+                y: clamp(root.slot * root.row-height + list.content-y - 4px, 0px, parent.height - 4px);
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.accent-text;
+            }
+            if drop-area.has-drag: Rectangle {
+                x: 70px;
+                y: clamp(root.pointer + 14px, 0px, parent.height - 30px);
+                width: label.preferred-width + 24px;
+                height: 28px;
+                border-radius: 14px;
+                background: Theme.accent;
+                label := Text { text: Playsets.drag-label; color: white; font-size: 12px; font-weight: 700; }
+            }
+
+            Timer {
+                interval: 16ms;
+                running: drop-area.has-drag && (root.pointer < root.edge || root.pointer > root.height - root.edge);
+                triggered => {
+                    list.content-y = clamp(
+                        list.content-y + (root.pointer < root.edge ? 9px : -9px),
+                        min(0px, root.height - Playsets.rows.length * root.row-height), 0px);
+                    root.find-slot();
+                }
+            }
+        }
+    }
+
+    if Playsets.rows.length == 0: Text {
+        text: Playsets.empty-text;
+        color: Theme.faint;
+        font-size: 13px;
+    }
+}
+
+export component PlaysetsPage inherits FocusScope {
+    key-pressed(e) => {
+        if (e.modifiers.control && !e.modifiers.alt) {
+            if (e.text == "z" && !e.modifiers.shift) { Playsets.undo(); return accept; }
+            if (e.text == "y" || e.text == "z" || e.text == "Z") { Playsets.redo(); return accept; }
+        }
+        reject
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        padding-bottom: 8px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            ComboBox {
+                min-width: 150px;
+                max-width: 240px;
+                preferred-width: 240px;
+                height: 32px;
+                model: Playsets.names;
+                current-index <=> Playsets.active;
+                selected => { Playsets.choose(self.current-index); }
+            }
+            PushButton { text: "New"; icon: Icons.plus; has-icon: true; kind: ButtonKind.plain; tip: "Make an empty playset"; clicked => { Playsets.create(); } }
+            HorizontalLayout {
+                spacing: 2px;
+                IconButton { icon: Icons.edit; tip: "Rename this playset"; clicked => { Playsets.rename(); } }
+                IconButton { icon: Icons.copy; tip: "Duplicate this playset"; clicked => { Playsets.duplicate(); } }
+                IconButton { icon: Icons.download; tip: "Import a playset from a JSON file (Antinomy or Paradox Launcher export)"; clicked => { Playsets.import-file(); } }
+                IconButton { icon: Icons.upload; tip: "Export this playset to a JSON file you can share"; clicked => { Playsets.export-file(); } }
+                IconButton { icon: Icons.trash; tip: "Delete this playset"; danger: true; clicked => { Playsets.delete(); } }
+            }
+            Text { text: "  " + Playsets.counts; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; overflow: elide; }
+            PushButton { text: "Install Archive"; icon: Icons.package; has-icon: true; kind: ButtonKind.plain; enabled: !Mods.busy; tip: "Install a mod from a .zip, .rar or .7z file"; clicked => { Playsets.install(); } }
+            PushButton { text: "Add Mods"; icon: Icons.plus; has-icon: true; kind: ButtonKind.primary; tip: "Choose installed mods to add to this playset"; clicked => { Playsets.add-mods(); } }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            LineEdit {
+                height: 32px;
+                min-width: 160px;
+                text <=> Playsets.query;
+                placeholder-text: "Search mods by name, filename, or version";
+                edited(text) => { Playsets.search(text); }
+            }
+            Segments { labels: ["All", "Enabled", "Disabled"]; current: Playsets.filter; picked(i) => { Playsets.set-filter(i); } }
+            PushButton { text: "Enable All"; tip: "Enable every mod in this playset"; clicked => { Playsets.enable-all(true); } }
+            PushButton { text: "Disable All"; tip: "Disable every mod in this playset"; clicked => { Playsets.enable-all(false); } }
+            HorizontalLayout {
+                spacing: 2px;
+                IconButton { icon: Icons.undo; tip: Playsets.undo-tip; enabled: Playsets.can-undo; clicked => { Playsets.undo(); } }
+                IconButton { icon: Icons.redo; tip: Playsets.redo-tip; enabled: Playsets.can-redo; clicked => { Playsets.redo(); } }
+            }
+        }
+
+        mods := ModList { vertical-stretch: 1; }
+
+        // Below the list, so rows don't move when one is selected. Hidden during a drag, which
+        // scrolls the list from its bottom edge.
+        if Playsets.selected > 0 && !mods.dragging: Rectangle {
+            height: 40px;
+            background: Theme.picked;
+            border-radius: 8px;
+            HorizontalLayout {
+                padding: 4px;
+                padding-left: 14px;
+                spacing: 4px;
+                alignment: start;
+                Text { text: Playsets.selected + " selected"; color: Theme.accent-text; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                Rectangle { width: 6px; }
+                PushButton { text: "Enable"; clicked => { Playsets.enable-selected(true); } }
+                PushButton { text: "Disable"; clicked => { Playsets.enable-selected(false); } }
+                PushButton { text: "Move to Top"; tip: "Alt+Home"; clicked => { Playsets.move-selected(Edge.top); } }
+                PushButton { text: "Move to Bottom"; tip: "Alt+End"; clicked => { Playsets.move-selected(Edge.bottom); } }
+                PushButton { text: "Remove"; kind: ButtonKind.danger; tip: "Remove from this playset (Delete). Files stay on disk."; clicked => { Playsets.remove-selected(); } }
+                PushButton { text: "Clear"; tip: "Esc"; clicked => { Playsets.clear-selection(); } }
+            }
+        }
+
+        HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+            IconButton { icon: Icons.save; tip: "Save the load order now"; clicked => { Playsets.save-now(); } }
+            Text { text: Playsets.save-text; color: Playsets.save-error ? Theme.bad : Theme.muted; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+            Text { text: Playsets.status; color: Playsets.status-error ? Theme.bad : Theme.faint; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; overflow: elide; }
+            PushButton { text: "Game Logs"; icon: Icons.terminal; has-icon: true; tip: "Read the game's logs"; clicked => { Playsets.open-logs(); } }
+        }
+    }
+}

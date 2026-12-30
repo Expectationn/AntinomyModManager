@@ -1,0 +1,235 @@
+import { ComboBox, LineEdit } from "std-widgets.slint";
+import { ButtonKind, IconButton, Icons, PushButton, Theme } from "theme.slint";
+import { BackAndTitle, Notice, Page, PageBody, PageOf, PageShell, Section } from "modpage.slint";
+import { CardGrid, FileList, StatusBadge, WebCard, WebFile, WebStatus } from "web.slint";
+import { Mods } from "mods.slint";
+
+export struct SiteTab {
+    id: string,
+    name: string,
+}
+
+export enum SiteGo { back, forward, reload, mods, browser }
+
+// The mod websites, each in a tab of its own: a list of its mods, and the site itself to download them.
+// The browser draws the site over `area`, in front of everything else, so nothing may open on top of it there.
+export global Sites {
+    in property <[SiteTab]> tabs;
+    // The site whose tab is open
+    in-out property <string> current;
+    in property <string> name;
+    // The site itself is open instead of the list
+    in property <bool> website;
+    callback open(string);
+
+    // ---- the list
+    in property <[WebCard]> cards;
+    in property <[string]> sorts;
+    in property <string> count;
+    in property <string> empty-text;
+    in property <string> error;
+    in property <bool> list-loading;
+    // Mods there can have more than one file
+    in property <bool> has-files;
+    // Searching opens the site's own search, because it offers none to apps
+    in property <bool> search-there;
+    in-out property <string> query;
+    in-out property <int> sort;
+    in-out property <length> scroll;
+    in-out property <bool> at-end;
+    callback search;
+    callback near-end;
+    callback load-again;
+    callback open-page(int);
+    callback download(int);
+    callback uninstall(int);
+    callback go-to-website;
+
+    // ---- the open page's mod (see Page)
+    in property <WebCard> page;
+    in property <[WebFile]> files;
+    in property <string> notice;
+    callback download-file(int);
+
+    // ---- the site itself
+    in property <string> about;
+    // What is left to do for the download the app started there
+    in property <string> guide;
+    // Whose page it really is, since links can lead elsewhere
+    in property <string> host;
+    in property <bool> loading;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <string> problem;
+    callback go(SiteGo);
+    callback try-again;
+    callback placed(/* x */ length, /* y */ length, /* width */ length, /* height */ length);
+    callback show(bool);
+}
+
+component Website inherits VerticalLayout {
+    Rectangle {
+        height: 46px;
+        background: Theme.bg;
+        HorizontalLayout {
+            padding: 7px;
+            padding-left: 12px;
+            padding-right: 16px;
+            spacing: 4px;
+            // Their names would open behind the site, so they are silent
+            IconButton { icon: Icons.back; tip: "Back"; silent: true; icon-size: 18px; enabled: Sites.can-back; clicked => { Sites.go(SiteGo.back); } }
+            IconButton { icon: Icons.next; tip: "Forward"; silent: true; icon-size: 18px; enabled: Sites.can-forward; clicked => { Sites.go(SiteGo.forward); } }
+            IconButton { icon: Icons.retry; tip: "Reload"; silent: true; clicked => { Sites.go(SiteGo.reload); } }
+            PushButton { text: "Back to Mods"; icon: Icons.layers; has-icon: true; clicked => { Sites.go(SiteGo.mods); } }
+            Rectangle {
+                horizontal-stretch: 0;
+                border-radius: 8px;
+                background: Theme.well;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 11px;
+                    padding-right: 13px;
+                    spacing: 7px;
+                    VerticalLayout { alignment: center; Image { source: Icons.globe; colorize: Theme.faint; width: 14px; height: 14px; } }
+                    Text { text: Sites.host; color: Theme.text; font-size: 13px; vertical-alignment: center; }
+                }
+            }
+            Rectangle { width: 6px; }
+            Text { text: Sites.loading ? "Loading…" : Sites.about; color: Theme.faint; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; overflow: elide; }
+            PushButton { text: "Open in Browser"; icon: Icons.globe; has-icon: true; kind: ButtonKind.plain; clicked => { Sites.go(SiteGo.browser); } }
+        }
+    }
+    if Sites.guide != "": Rectangle {
+        height: 36px;
+        background: Theme.accent;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 9px;
+            VerticalLayout { alignment: center; Image { source: Icons.download; colorize: white; width: 16px; height: 16px; } }
+            Text { text: Sites.guide; color: white; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; overflow: elide; }
+        }
+    }
+    area := Rectangle {
+        vertical-stretch: 1;
+        property <float> scale: 1px / 1phx;
+        function report() { Sites.placed(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+        init => { self.report(); }
+        changed absolute-position => { self.report(); }
+        changed width => { self.report(); }
+        changed height => { self.report(); }
+        changed scale => { self.report(); }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            Text {
+                text: Sites.problem != "" ? Sites.problem : "Opening " + Sites.name + "…";
+                color: Sites.problem != "" ? Theme.bad : Theme.faint;
+                font-size: 13px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if Sites.problem != "": HorizontalLayout {
+                alignment: center;
+                PushButton { text: "Try Again"; icon: Icons.retry; has-icon: true; kind: ButtonKind.primary; clicked => { Sites.try-again(); } }
+            }
+        }
+    }
+}
+
+component List inherits VerticalLayout {
+    padding: 16px;
+    spacing: 10px;
+    // Unset while a mod's page covers the list
+    in property <bool> enabled: true;
+
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            height: 32px;
+            enabled: root.enabled;
+            text <=> Sites.query;
+            placeholder-text: "Search " + Sites.name + (Sites.search-there ? " on its website" : "");
+            accepted => { Sites.search(); }
+        }
+        PushButton { text: "Search"; icon: Icons.search; has-icon: true; clicked => { Sites.search(); } }
+        if Sites.sorts.length > 0: VerticalLayout {
+            alignment: center;
+            ComboBox {
+                width: 170px;
+                height: 32px;
+                model: Sites.sorts;
+                current-index <=> Sites.sort;
+                selected => { Sites.search(); }
+            }
+        }
+        IconButton { icon: Icons.retry; tip: "Load the list again"; enabled: !Sites.list-loading; clicked => { Sites.load-again(); } }
+        PushButton { text: "Go to Website"; icon: Icons.globe; has-icon: true; tip: "Browse " + Sites.name + " itself, here in the app"; clicked => { Sites.go-to-website(); } }
+    }
+    Text { text: Sites.count; color: Theme.muted; font-size: 13px; min-width: 0; overflow: elide; }
+    if Sites.notice != "" && root.enabled: Notice { text: Sites.notice; }
+
+    Rectangle {
+        CardGrid {
+            cards: Sites.cards;
+            has-files: Sites.has-files;
+            scroll <=> Sites.scroll;
+            at-end <=> Sites.at-end;
+            near-end => { Sites.near-end(); }
+            open(i) => { Sites.open-page(i); }
+            download(i) => { Sites.download(i); }
+            files(i) => { Sites.open-page(i); }
+            uninstall(i) => { Sites.uninstall(i); }
+        }
+        if Sites.cards.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            Text { text: Sites.error != "" ? Sites.error : Sites.empty-text; color: Sites.error != "" ? Theme.bad : Theme.faint; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+            if Sites.error != "": HorizontalLayout { alignment: center; PushButton { text: "Try Again"; kind: ButtonKind.plain; clicked => { Sites.load-again(); } } }
+        }
+    }
+    if Sites.cards.length > 0 && Sites.error != "": HorizontalLayout {
+        spacing: 10px;
+        alignment: center;
+        Text { text: Sites.error; color: Theme.bad; font-size: 12px; vertical-alignment: center; }
+        PushButton { text: "Try Again"; kind: ButtonKind.plain; clicked => { Sites.load-again(); } }
+    }
+}
+
+component ModView inherits PageShell {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            BackAndTitle { }
+            if Sites.page.status != WebStatus.new: VerticalLayout { alignment: center; StatusBadge { status: Sites.page.status; } }
+            PushButton { text: "Open in Browser"; icon: Icons.globe; has-icon: true; clicked => { Page.open-in-browser(); } }
+            if Sites.page.status != WebStatus.new: PushButton { text: "Uninstall"; icon: Icons.trash; has-icon: true; kind: ButtonKind.danger; enabled: !Mods.busy; clicked => { Sites.uninstall(-1); } }
+            PushButton {
+                text: Sites.page.working != "" ? Sites.page.working : Sites.page.status == WebStatus.update ? "Update Mod" : Sites.page.status == WebStatus.installed ? "Reinstall Mod" : "Download & Install";
+                icon: Icons.download;
+                has-icon: true;
+                kind: ButtonKind.primary;
+                enabled: Sites.page.working == "";
+                clicked => { Sites.download(-1); }
+            }
+        }
+        if Sites.notice != "": Notice { text: Sites.notice; }
+        if Sites.page.working == "" && Sites.page.problem != "": Text { text: Sites.page.problem; color: Theme.bad; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+        PageBody {
+            if Sites.files.length > 0: Section {
+                title: "Available Files & Versions";
+                FileList { files: Sites.files; loading: false; error: ""; download(i) => { Sites.download-file(i); } }
+            }
+        }
+    }
+}
+
+export component SitePage inherits Rectangle {
+    if Sites.website: Website { width: 100%; height: 100%; }
+    if !Sites.website: List { width: 100%; height: 100%; enabled: Page.of != PageOf.site; }
+    if !Sites.website && Page.of == PageOf.site: ModView { width: 100%; height: 100%; }
+}

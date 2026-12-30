@@ -1,0 +1,10 @@
+{
+  "said": true,
+  "written": {
+    "AntinomyModManager/tools/steamcmd/asked.txt": "+@sSteamCmdForcePlatformType windows +login anonymous +workshop_download_item 1158310 200001 validate +quit",
+    "AntinomyModManager/tools/steamcmd/steamapps/workshop/content/1158310/200001/common": null,
+    "AntinomyModManager/tools/steamcmd/steamapps/workshop/content/1158310/200001/descriptor.mod": "version=\"2\"\nname=\"Fetched Mod\"\nsupported_version=\"1.18.*\"\n",
+    "mod/ugc_200001.mod": "﻿version=\"2\"\r\nname=\"Fetched Mod\"\r\nsupported_version=\"1.18.*\"\r\npath=\"<HERE-SLASHES>/AntinomyModManager/tools/steamcmd/steamapps/workshop/content/1158310/200001\"\r\nremote_file_id=\"200001\"\r\n"
+  },
+  "deleted": []
+}

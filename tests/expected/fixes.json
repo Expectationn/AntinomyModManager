@@ -1,0 +1,14 @@
+{
+  "said": [
+    "localization/c_l_french.yml",
+    "localization/empty.yml",
+    "localization/english/b_l_german.yml"
+  ],
+  "written": {
+    "mod/alpha/localization/c_l_french.yml": "﻿l_french:\n key_c:0 \"x\"\n",
+    "mod/alpha/localization/empty.yml": "﻿l_english:\n",
+    "mod/alpha/localization/english/b_l_german.yml": "﻿l_german:\n# note\n key_b:0 \"café\"\r\n",
+    "mod/alpha/localization/english/the_alpha_missing_l_english.yml": "﻿l_english:\n my_mod.d:0 \"My Mod\"\n"
+  },
+  "deleted": []
+}

@@ -1,0 +1,723 @@
+import { ComboBox, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { Badge, ButtonKind, Icons, Panel, PushButton, Segment, SegmentBox, Segments, Theme, Tick } from "theme.slint";
+import { Mods } from "mods.slint";
+
+export enum Tool { conflicts, creator, checker, logs, texts }
+
+export enum Tone { plain, accent, good, warn, bad, purple }
+
+export global Tones {
+    public pure function text(tone: Tone) -> color {
+        tone == Tone.good ? Theme.good : tone == Tone.warn ? Theme.warn : tone == Tone.bad ? Theme.bad : tone == Tone.accent ? Theme.accent-text : tone == Tone.purple ? #d8b4fe : Theme.muted
+    }
+    public pure function tint(tone: Tone) -> color {
+        tone == Tone.good ? #22c55e : tone == Tone.warn ? #f59e0b : tone == Tone.bad ? #ef4444 : tone == Tone.accent ? Theme.accent : tone == Tone.purple ? #a855f7 : #64748b
+    }
+}
+
+export global Tools {
+    in-out property <Tool> tool: Tool.conflicts;
+    in property <string> status;
+    in property <Tone> status-tone;
+    // The mod that the validator and the localization page work on
+    in property <string> mod-name;
+    callback opened(Tool);
+    callback choose-mod;
+}
+
+// ---------------------------------------------------------------- conflicts
+
+export enum ConflictMode { files, objects, game }
+
+export struct ConflictRow {
+    id: int,
+    badge: string,
+    tone: Tone,
+    title: string,
+    side: string,
+    detail: string,
+}
+
+export enum DiffKind { same, removed, added, changed, note }
+
+export struct DiffRow {
+    kind: DiffKind,
+    left-number: string,
+    left: string,
+    right-number: string,
+    right: string,
+}
+
+export global Conflicts {
+    in property <ConflictMode> mode;
+    in property <[ConflictRow]> rows;
+    in property <int> selected: -1;
+    in property <string> summary;
+    in property <bool> outdated;
+    in property <bool> scanning;
+    in property <bool> can-patch;
+    in-out property <string> query;
+    // All, high, medium, low
+    in property <[string]> severity-labels;
+    in-out property <int> severity;
+    in property <string> identical-label;
+    in-out property <bool> show-identical;
+    in-out property <length> scroll;
+
+    in property <string> title;
+    in property <string> note;
+    in property <[DiffRow]> diff;
+    in property <[string]> others;
+    in-out property <int> other;
+    in-out property <bool> side-by-side;
+    in-out property <length> diff-scroll;
+
+    callback set-mode(ConflictMode);
+    callback scan;
+    callback refresh;
+    callback choose(int);
+    callback show-diff;
+    callback open-both;
+    callback make-compatch;
+}
+
+component ConflictCard inherits Rectangle {
+    in property <ConflictRow> item;
+    property <bool> selected: Conflicts.selected == root.item.id;
+    height: 62px;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-action-default => { Conflicts.choose(root.item.id); }
+    Rectangle {
+        y: 0;
+        height: 57px;
+        border-radius: 7px;
+        background: root.selected ? (touch.has-hover ? Theme.picked-hover : Theme.picked) : touch.has-hover ? Theme.raised : Theme.surface-hover;
+        touch := TouchArea { mouse-cursor: pointer; clicked => { Conflicts.choose(root.item.id); } }
+        VerticalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                Badge { text: root.item.badge; tint: Tones.tint(root.item.tone); text-color: Tones.text(root.item.tone); }
+                Text { text: root.item.title; color: Theme.text; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: root.item.side; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+            }
+            Text { text: root.item.detail; color: Theme.faint; font-size: 12px; overflow: elide; }
+        }
+    }
+}
+
+component DiffText inherits Text {
+    font-family: "Consolas";
+    font-size: 12px;
+    wrap: char-wrap;
+}
+
+component Number inherits Text {
+    width: 40px;
+    color: Theme.faint;
+    font-family: "Consolas";
+    font-size: 11px;
+    horizontal-alignment: right;
+}
+
+component DiffLine inherits Rectangle {
+    in property <DiffRow> item;
+    property <color> red: #ef444426;
+    property <color> green: #22c55e22;
+    property <bool> gone: root.item.kind == DiffKind.removed || root.item.kind == DiffKind.changed;
+    property <bool> fresh: root.item.kind == DiffKind.added || root.item.kind == DiffKind.changed;
+    height: max(18px, Conflicts.side-by-side ? both.preferred-height : one.preferred-height);
+
+    if root.item.kind == DiffKind.note: Rectangle {
+        background: Theme.picked;
+        Text { x: 10px; text: root.item.left; color: Theme.accent-text; font-family: "Consolas"; font-size: 11.5px; }
+    }
+    one := HorizontalLayout {
+        visible: !Conflicts.side-by-side && root.item.kind != DiffKind.note;
+        width: 100%;
+        spacing: 6px;
+        Number { text: root.item.left-number; }
+        Number { text: root.item.right-number; }
+        DiffText { width: 10px; text: root.gone ? "-" : root.fresh ? "+" : ""; color: root.gone ? Theme.bad : Theme.good; }
+        DiffText { text: Conflicts.side-by-side ? "" : root.item.left; color: root.gone ? #fca5a5 : root.fresh ? #86efac : Theme.muted; horizontal-stretch: 1; }
+    }
+    both := HorizontalLayout {
+        visible: Conflicts.side-by-side && root.item.kind != DiffKind.note;
+        width: 100%;
+        spacing: 6px;
+        Number { text: root.item.left-number; }
+        DiffText { width: (root.width - 98px) / 2; text: Conflicts.side-by-side ? root.item.left : ""; color: root.gone ? #fca5a5 : Theme.muted; }
+        Number { text: root.item.right-number; }
+        DiffText { width: (root.width - 98px) / 2; text: root.item.right; color: root.fresh ? #86efac : Theme.muted; }
+    }
+    // Behind the text
+    if !Conflicts.side-by-side && root.item.kind != DiffKind.note: Rectangle { z: -1; background: root.gone ? root.red : root.fresh ? root.green : transparent; }
+    if Conflicts.side-by-side && root.gone: Rectangle { z: -1; x: 0; width: root.width / 2 - 2px; background: root.red; }
+    if Conflicts.side-by-side && root.fresh: Rectangle { z: -1; x: root.width / 2 + 1px; width: root.width / 2 - 1px; background: root.green; }
+}
+
+component ConflictsPage inherits VerticalLayout {
+    spacing: 10px;
+    property <bool> files: Conflicts.mode == ConflictMode.files;
+
+    HorizontalLayout {
+        spacing: 6px;
+        SegmentBox {
+            Segment { text: "Files"; selected: root.files; tip: "Files that several enabled mods have. Only the last one loads."; clicked => { Conflicts.set-mode(ConflictMode.files); } }
+            Segment { text: "Objects"; selected: Conflicts.mode == ConflictMode.objects; tip: "Traits, decisions and other objects that several mods define in different files"; clicked => { Conflicts.set-mode(ConflictMode.objects); } }
+            Segment { text: "Game Files"; selected: Conflicts.mode == ConflictMode.game; tip: "Mod files that replace the game's own, and which of them may be outdated"; clicked => { Conflicts.set-mode(ConflictMode.game); } }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.files: PushButton {
+            text: "Generate Compatch";
+            icon: Icons.layers;
+            has-icon: true;
+            kind: ButtonKind.success;
+            enabled: Conflicts.can-patch && !Conflicts.scanning && !Mods.busy;
+            tip: "Create a mod that brings the clashing files together, at the bottom of the playset";
+            clicked => { Conflicts.make-compatch(); }
+        }
+        PushButton {
+            text: Conflicts.scanning ? "Scanning…" : root.files ? "Scan Conflicts" : Conflicts.mode == ConflictMode.objects ? "Scan Object Conflicts" : "Compare Game Files";
+            icon: Icons.search;
+            has-icon: true;
+            kind: ButtonKind.primary;
+            enabled: !Conflicts.scanning;
+            clicked => { Conflicts.scan(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        LineEdit {
+            height: 32px;
+            text <=> Conflicts.query;
+            placeholder-text: Conflicts.mode == ConflictMode.objects ? "Filter by object, folder or mod" : "Filter by file or mod";
+            edited => { Conflicts.refresh(); }
+        }
+        if root.files: Segments { labels: Conflicts.severity-labels; current: Conflicts.severity; picked(i) => { Conflicts.severity = i; Conflicts.refresh(); } }
+        VerticalLayout {
+            alignment: center;
+            Tick { text: Conflicts.identical-label; checked: Conflicts.show-identical; toggled(on) => { Conflicts.show-identical = on; Conflicts.refresh(); } }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 10px;
+        Panel {
+            width: max(300px, root.width * 0.38);
+            VerticalLayout {
+                padding: 10px;
+                padding-right: 4px;
+                spacing: 8px;
+                Text { text: Conflicts.summary; color: Conflicts.outdated ? Theme.warn : Theme.muted; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                ListView {
+                    vertical-stretch: 1;
+                    content-y <=> Conflicts.scroll;
+                    for entry in Conflicts.rows: ConflictCard { item: entry; }
+                }
+            }
+        }
+        Panel {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: Conflicts.title; color: Theme.text; font-size: 13px; font-weight: 700; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                    PushButton { text: "Open Both"; icon: Icons.folder; has-icon: true; enabled: Conflicts.selected >= 0; tip: "Show both files in Explorer"; clicked => { Conflicts.open-both(); } }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    if Conflicts.others.length > 0: Text { text: root.files ? "Compare overridden:" : "Compare definition:"; color: Theme.faint; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                    if Conflicts.others.length > 0: ComboBox {
+                        height: 32px;
+                        horizontal-stretch: 1;
+                        model: Conflicts.others;
+                        current-index <=> Conflicts.other;
+                        selected => { Conflicts.show-diff(); }
+                    }
+                    if Conflicts.others.length == 0: Rectangle { horizontal-stretch: 1; }
+                    Segments { labels: ["Unified", "Side by Side"]; current: Conflicts.side-by-side ? 1 : 0; picked(i) => { Conflicts.side-by-side = i == 1; Conflicts.show-diff(); } }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.well;
+                    border-radius: 7px;
+                    clip: true;
+                    if Conflicts.note == "": ListView {
+                        x: 4px;
+                        y: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height - 8px;
+                        content-y <=> Conflicts.diff-scroll;
+                        for line in Conflicts.diff: DiffLine { item: line; }
+                    }
+                    if Conflicts.note != "": Text { x: 14px; y: 12px; width: parent.width - 28px; text: Conflicts.note; color: Theme.faint; font-size: 13px; wrap: word-wrap; vertical-alignment: top; }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- new mods
+
+export struct Choice {
+    text: string,
+    on: bool,
+}
+
+export global Creator {
+    in property <string> heading;
+    in-out property <string> name;
+    in-out property <string> folder;
+    in-out property <string> version: "0.1.0";
+    in-out property <string> supported-version: "1.*.*";
+    in property <[Choice]> tags;
+    in property <[Choice]> folders;
+    in-out property <bool> starter;
+    in property <string> preview;
+    in property <Tone> preview-tone;
+    in property <bool> ready;
+    // What was created last, if anything
+    in property <string> result;
+    callback name-edited;
+    callback folder-edited;
+    callback set-tag(int, bool);
+    callback set-folder(int, bool);
+    callback create;
+    callback open-folder;
+    callback add-to-playset;
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <string> value;
+    callback edited;
+    spacing: 5px;
+    horizontal-stretch: 1;
+    Text { text: root.label; color: Theme.muted; font-size: 12px; font-weight: 600; }
+    LineEdit { height: 32px; text <=> root.value; placeholder-text: root.hint; edited => { root.edited(); } }
+}
+
+component Choices inherits VerticalLayout {
+    in property <string> label;
+    in property <[Choice]> choices;
+    callback toggled(int, bool);
+    spacing: 6px;
+    Text { text: root.label; color: Theme.muted; font-size: 12px; font-weight: 600; }
+    for row in ceil(root.choices.length / 4): HorizontalLayout {
+        for column in 4: Rectangle {
+            property <int> i: row * 4 + column;
+            horizontal-stretch: 1;
+            preferred-width: 0;
+            height: 24px;
+            if self.i < root.choices.length: Tick { x: 0; text: root.choices[i].text; checked: root.choices[i].on; toggled(on) => { root.toggled(i, on); } }
+        }
+    }
+}
+
+component CreatorPage inherits ScrollView {
+    content-width: self.visible-width;
+    VerticalLayout {
+        padding-right: 14px;
+        alignment: start;
+        Panel {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                Text { text: Creator.heading; color: Theme.text; font-size: 15px; font-weight: 700; }
+                Text { text: "Creates a mod in the game's mod folder with the folders you choose, a descriptor, a placeholder thumbnail and a localization file in the encoding the game needs."; color: Theme.faint; font-size: 12px; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 14px;
+                    Field { label: "Mod name"; hint: "e.g. Imperial Administration Overhaul"; value <=> Creator.name; edited => { Creator.name-edited(); } }
+                    Field { label: "Folder name"; hint: "e.g. imperial_administration_overhaul"; value <=> Creator.folder; edited => { Creator.folder-edited(); } }
+                }
+                HorizontalLayout {
+                    spacing: 14px;
+                    Field { label: "Mod version"; value <=> Creator.version; }
+                    Field { label: "Supported game version"; value <=> Creator.supported-version; }
+                }
+                Text { text: Creator.preview; color: Tones.text(Creator.preview-tone); font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                Choices { label: "Tags"; choices: Creator.tags; toggled(i, on) => { Creator.set-tag(i, on); } }
+                Choices { label: "Folders"; choices: Creator.folders; toggled(i, on) => { Creator.set-folder(i, on); } }
+                Tick { text: "Include a starter event with its localization"; checked: Creator.starter; toggled(on) => { Creator.starter = on; } }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    PushButton { text: "Create Mod"; icon: Icons.plus; has-icon: true; kind: ButtonKind.success; enabled: Creator.ready && !Mods.busy; clicked => { Creator.create(); } }
+                    PushButton { text: "Open Mod Folder"; icon: Icons.folder; has-icon: true; kind: ButtonKind.plain; enabled: Creator.result != ""; clicked => { Creator.open-folder(); } }
+                    PushButton { text: "Add to Active Playset"; icon: Icons.layers; has-icon: true; kind: ButtonKind.plain; enabled: Creator.result != ""; clicked => { Creator.add-to-playset(); } }
+                }
+                if Creator.result != "": Text { text: Creator.result; color: Theme.good; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- validator
+
+export enum ReportKind { heading, issue, text, playset, package }
+
+export struct ReportRow {
+    kind: ReportKind,
+    text: string,
+    tone: Tone,
+    // The file of an issue, or the mod file in a playset check
+    file: string,
+    place: string,
+    counts: [int],
+}
+
+export struct CheckCard {
+    title: string,
+    value: string,
+    tone: Tone,
+}
+
+export global Checker {
+    in property <[CheckCard]> cards;
+    in property <[ReportRow]> rows;
+    in property <bool> busy;
+    in property <bool> can-add-texts;
+    in-out property <length> scroll;
+    callback scan;
+    callback fix;
+    callback add-texts;
+    callback check-playset;
+    callback check-release;
+    callback open-file(string);
+    callback open-mod(string);
+    callback package;
+}
+
+component ModPicker inherits PushButton {
+    text: Tools.mod-name == "" ? "Choose a Mod…" : "Mod: " + Tools.mod-name;
+    icon: Icons.package;
+    has-icon: true;
+    kind: ButtonKind.plain;
+    clicked => { Tools.choose-mod(); }
+}
+
+component ReportLine inherits Rectangle {
+    in property <ReportRow> item;
+    height: root.item.kind == ReportKind.heading ? 38px : root.item.kind == ReportKind.playset ? 32px : root.item.kind == ReportKind.package ? 48px : line.preferred-height + 8px;
+
+    if root.item.kind == ReportKind.heading: Rectangle {
+        y: 6px;
+        height: 30px;
+        border-radius: 5px;
+        background: Tones.tint(root.item.tone).with-alpha(0.14);
+        Rectangle { x: 0; width: 4px; background: Tones.tint(root.item.tone); }
+        Text { x: 14px; text: root.item.text; color: Theme.text; font-size: 13px; font-weight: 700; }
+    }
+    line := HorizontalLayout {
+        visible: root.item.kind == ReportKind.issue || root.item.kind == ReportKind.text;
+        y: 4px;
+        width: 100%;
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 10px;
+        if root.item.kind == ReportKind.issue: Text {
+            width: min(self.preferred-width, root.width * 0.45);
+            text: root.item.place;
+            color: open.has-hover ? Theme.text : Theme.accent-text;
+            font-size: 12px;
+            font-weight: 600;
+            wrap: char-wrap;
+            accessible-role: button;
+            accessible-label: root.item.place;
+            accessible-action-default => { Checker.open-file(root.item.file); }
+            open := TouchArea { mouse-cursor: pointer; clicked => { Checker.open-file(root.item.file); } }
+        }
+        Text {
+            text: root.item.kind == ReportKind.issue || root.item.kind == ReportKind.text ? root.item.text : "";
+            color: root.item.kind == ReportKind.issue ? Theme.muted : Tones.text(root.item.tone);
+            font-size: 12px;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+    if root.item.kind == ReportKind.playset: Rectangle {
+        border-radius: 5px;
+        background: root.item.file != "" && area.has-hover ? Theme.surface-hover : transparent;
+        area := TouchArea { enabled: root.item.file != ""; mouse-cursor: root.item.file != "" ? pointer : default; clicked => { Checker.open-mod(root.item.file); } }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            Text { text: root.item.text; color: root.item.file != "" ? Theme.accent-text : Theme.faint; font-size: 12px; font-weight: 600; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            for i in 4: Text {
+                width: 110px;
+                text: root.item.file == "" ? ["Encoding", "Braces", "Descriptor", "Missing texts"][i] : root.item.counts[i];
+                color: root.item.file == "" ? Theme.faint : root.item.counts[i] == 0 ? Theme.good : i < 2 ? Theme.bad : Theme.warn;
+                font-size: 12px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.item.kind == ReportKind.package: HorizontalLayout {
+        padding: 8px;
+        padding-left: 14px;
+        spacing: 10px;
+        PushButton { text: "Save a Release .zip…"; icon: Icons.package; has-icon: true; kind: ButtonKind.primary; enabled: !Checker.busy; horizontal-stretch: 0; clicked => { Checker.package(); } }
+        Text { text: root.item.text; color: Theme.faint; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+    }
+}
+
+component CheckerPage inherits VerticalLayout {
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 6px;
+        ModPicker { horizontal-stretch: 1; min-width: 180px; max-width: 420px; clip: true; }
+        PushButton { text: "Scan Mod"; icon: Icons.search; has-icon: true; kind: ButtonKind.primary; enabled: !Checker.busy && Tools.mod-name != ""; clicked => { Checker.scan(); } }
+        Rectangle { horizontal-stretch: 1; }
+        PushButton { text: "Check Playset"; icon: Icons.layers; has-icon: true; enabled: !Checker.busy; tip: "Run all checks on every enabled mod of the active playset"; clicked => { Checker.check-playset(); } }
+        PushButton { text: "Release Check"; icon: Icons.package; has-icon: true; enabled: !Checker.busy && Tools.mod-name != ""; tip: "Check the mod before sharing it, and pack it into a .zip"; clicked => { Checker.check-release(); } }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        for card in Checker.cards: Panel {
+            horizontal-stretch: 1;
+            preferred-width: 0;
+            height: 54px;
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                alignment: center;
+                spacing: 3px;
+                Text { text: card.title; color: Theme.faint; font-size: 12px; font-weight: 600; overflow: elide; }
+                Text { text: card.value; color: Tones.text(card.tone); font-size: 13px; font-weight: 700; overflow: elide; }
+            }
+        }
+    }
+    Panel {
+        vertical-stretch: 1;
+        ListView {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: parent.height - 12px;
+            content-y <=> Checker.scroll;
+            for entry in Checker.rows: ReportLine { item: entry; }
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        PushButton { text: "Fix .yml Encoding"; icon: Icons.wrench; has-icon: true; kind: ButtonKind.plain; enabled: !Checker.busy && Tools.mod-name != "" && !Mods.busy; tip: "Give every localization file the encoding and language line the game needs"; clicked => { Checker.fix(); } }
+        PushButton { text: "Add Missing Texts"; icon: Icons.plus; has-icon: true; kind: ButtonKind.plain; enabled: Checker.can-add-texts && !Checker.busy && !Mods.busy; tip: "Write a placeholder for every missing key the scan found"; clicked => { Checker.add-texts(); } }
+    }
+}
+
+// ---------------------------------------------------------------- logs
+
+export struct LogRow {
+    id: int,
+    message: string,
+    count: int,
+    place: string,
+    tone: Tone,
+    fresh: bool,
+    refs: [string],
+}
+
+export global Logs {
+    in property <[string]> files;
+    in-out property <int> file;
+    in-out property <string> query;
+    in-out property <int> level;
+    in-out property <bool> by-count;
+    in property <bool> live;
+    in-out property <bool> only-new;
+    in property <[string]> mods;
+    in-out property <int> of-mod;
+    in property <string> about;
+    in property <string> empty-text;
+    in property <[LogRow]> rows;
+    in-out property <length> scroll;
+    callback reload;
+    callback refresh;
+    callback set-live(bool);
+    callback clear;
+    callback open-folder;
+    callback mark-seen;
+    callback open-ref(int, int);
+}
+
+component LogLine inherits Rectangle {
+    in property <LogRow> item;
+    height: max(30px, content.preferred-height + 5px);
+    Rectangle {
+        y: 0;
+        height: parent.height - 5px;
+        border-radius: 5px;
+        background: Theme.surface;
+        clip: true;
+        Rectangle { x: 0; width: 3px; background: Tones.tint(root.item.tone); }
+    }
+    content := VerticalLayout {
+        y: 0;
+        width: 100%;
+        padding: 6px;
+        padding-left: 12px;
+        spacing: 5px;
+        HorizontalLayout {
+            spacing: 8px;
+            if root.item.fresh: VerticalLayout { alignment: start; Badge { text: "NEW"; tint: Theme.accent; text-color: Theme.accent-text; } }
+            VerticalLayout {
+                alignment: start;
+                Badge { text: "×" + root.item.count; tint: root.item.count >= 10 ? #ef4444 : root.item.count > 1 ? #f59e0b : #64748b; text-color: root.item.count >= 10 ? Theme.bad : root.item.count > 1 ? Theme.warn : Theme.faint; }
+            }
+            Text { text: root.item.message; color: root.item.tone == Tone.bad ? #fca5a5 : root.item.tone == Tone.warn ? #fcd34d : Theme.muted; font-family: "Consolas"; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+            Text { text: root.item.place; color: Theme.faint; font-size: 11px; vertical-alignment: top; }
+        }
+        if root.item.refs.length > 0: HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            for ref[i] in root.item.refs: Rectangle {
+                height: 22px;
+                width: min(name.preferred-width + 16px, root.width * 0.6);
+                border-radius: 5px;
+                background: open.has-hover ? #3b82f64d : #3b82f626;
+                accessible-role: button;
+                accessible-label: ref;
+                accessible-action-default => { Logs.open-ref(root.item.id, i); }
+                open := TouchArea { mouse-cursor: pointer; clicked => { Logs.open-ref(root.item.id, i); } }
+                name := Text { x: 8px; width: parent.width - 16px; text: ref; color: Theme.accent-text; font-size: 12px; font-weight: 600; overflow: elide; }
+            }
+        }
+    }
+}
+
+component LogsPage inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 6px;
+        Segments { labels: Logs.files; current: Logs.file; picked(i) => { Logs.file = i; Logs.reload(); } }
+        LineEdit { height: 32px; text <=> Logs.query; placeholder-text: "Filter by word or file"; edited => { Logs.refresh(); } }
+        Segments { labels: ["All", "Errors", "Warnings"]; current: Logs.level; picked(i) => { Logs.level = i; Logs.refresh(); } }
+        ComboBox { width: 220px; height: 32px; model: Logs.mods; current-index <=> Logs.of-mod; selected => { Logs.refresh(); } }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout { alignment: center; Tick { text: "Most frequent first"; checked: Logs.by-count; toggled(on) => { Logs.by-count = on; Logs.refresh(); } } }
+        VerticalLayout { alignment: center; Tick { text: "Only new"; checked: Logs.only-new; toggled(on) => { Logs.only-new = on; Logs.refresh(); } } }
+        VerticalLayout { alignment: center; Tick { text: "Keep updating"; checked: Logs.live; toggled(on) => { Logs.set-live(on); } } }
+        Rectangle { horizontal-stretch: 1; }
+        HorizontalLayout {
+            spacing: 4px;
+            PushButton { text: "Refresh"; icon: Icons.retry; has-icon: true; clicked => { Logs.reload(); } }
+            PushButton { text: "Mark All Seen"; icon: Icons.check; has-icon: true; tip: "Entries that appear later are marked NEW"; clicked => { Logs.mark-seen(); } }
+            PushButton { text: "Folder"; icon: Icons.folder; has-icon: true; tip: "Open the logs folder in Explorer"; clicked => { Logs.open-folder(); } }
+            PushButton { text: "Clear Log"; icon: Icons.trash; has-icon: true; kind: ButtonKind.danger; clicked => { Logs.clear(); } }
+        }
+    }
+    Text { text: Logs.about; color: Theme.faint; font-size: 12px; font-weight: 600; overflow: elide; }
+    Rectangle {
+        vertical-stretch: 1;
+        ListView {
+            content-y <=> Logs.scroll;
+            for entry in Logs.rows: LogLine { item: entry; }
+        }
+        if Logs.rows.length == 0: Text { width: parent.width - 60px; text: Logs.empty-text; color: Theme.faint; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
+    }
+}
+
+// ---------------------------------------------------------------- localization
+
+export global Texts {
+    in property <[string]> languages;
+    in-out property <int> language;
+    in-out property <string> typed;
+    in property <string> preview;
+    in property <bool> preview-warns;
+    in property <bool> can-write;
+    in property <bool> busy;
+    in property <string> result-title;
+    in property <Tone> result-tone;
+    in property <[string]> results;
+    callback edited;
+    callback write;
+    callback sync;
+    callback find-unused;
+}
+
+component TextsPage inherits VerticalLayout {
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 6px;
+        ModPicker { horizontal-stretch: 1; min-width: 180px; max-width: 420px; clip: true; }
+        ComboBox { width: 150px; height: 32px; model: Texts.languages; current-index <=> Texts.language; selected => { Texts.edited(); } }
+        Rectangle { horizontal-stretch: 1; }
+        PushButton { text: "Find Unused Keys"; icon: Icons.search; has-icon: true; enabled: !Texts.busy && Tools.mod-name != ""; tip: "List the keys that nothing in the mod seems to use"; clicked => { Texts.find-unused(); } }
+        PushButton { text: "Sync Languages"; icon: Icons.globe; has-icon: true; enabled: !Texts.busy && !Mods.busy && Tools.mod-name != ""; tip: "Copy texts that the mod's other languages lack, as placeholders"; clicked => { Texts.sync(); } }
+        PushButton { text: "Write Keys"; icon: Icons.save; has-icon: true; kind: ButtonKind.success; enabled: Texts.can-write && !Texts.busy && !Mods.busy; clicked => { Texts.write(); } }
+    }
+    Text { text: "One text per line, as  key = Text  or  key:0 \"Text\""; color: Theme.faint; font-size: 12px; }
+    TextEdit {
+        vertical-stretch: 1;
+        font-size: 13px;
+        text <=> Texts.typed;
+        placeholder-text: "my_mod_decision_title = Invoke Ancient Rite\nmy_mod_event.0001.t = The Scroll Speaks";
+        edited => { Texts.edited(); }
+    }
+    Text { text: Texts.preview; color: Texts.preview-warns ? Theme.warn : Theme.muted; font-size: 12px; wrap: word-wrap; }
+    if Texts.result-title != "": Panel {
+        height: 200px;
+        VerticalLayout {
+            padding: 10px;
+            padding-right: 4px;
+            spacing: 6px;
+            Text { text: Texts.result-title; color: Tones.text(Texts.result-tone); font-size: 12px; font-weight: 600; wrap: word-wrap; }
+            ListView {
+                vertical-stretch: 1;
+                for line in Texts.results: Text { height: 19px; text: line; color: Theme.muted; font-size: 12px; overflow: elide; }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+
+component ToolButton inherits Segment {
+    in property <Tool> tool;
+    has-icon: true;
+    selected: Tools.tool == root.tool;
+    clicked => {
+        Tools.tool = root.tool;
+        Tools.opened(root.tool);
+    }
+}
+
+export component ToolsPage inherits VerticalLayout {
+    padding: 16px;
+    padding-top: 12px;
+    spacing: 10px;
+    HorizontalLayout {
+        alignment: start;
+        SegmentBox {
+            ToolButton { text: "Conflict Scanner"; icon: Icons.layers; tool: Tool.conflicts; }
+            ToolButton { text: "Mod Creator"; icon: Icons.plus; tool: Tool.creator; }
+            ToolButton { text: "Validator"; icon: Icons.check; tool: Tool.checker; }
+            ToolButton { text: "Log Viewer"; icon: Icons.terminal; tool: Tool.logs; }
+            ToolButton { text: "Localization"; icon: Icons.globe; tool: Tool.texts; }
+        }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        if Tools.tool == Tool.conflicts: ConflictsPage { width: 100%; height: 100%; }
+        if Tools.tool == Tool.creator: CreatorPage { width: 100%; height: 100%; }
+        if Tools.tool == Tool.checker: CheckerPage { width: 100%; height: 100%; }
+        if Tools.tool == Tool.logs: LogsPage { width: 100%; height: 100%; }
+        if Tools.tool == Tool.texts: TextsPage { width: 100%; height: 100%; }
+    }
+    Text { text: Tools.status; color: Tools.status-tone == Tone.plain ? Theme.faint : Tones.text(Tools.status-tone); font-size: 12px; font-weight: 600; overflow: elide; }
+}

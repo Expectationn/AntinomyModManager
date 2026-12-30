@@ -1,0 +1,56 @@
+{
+  "said": [
+    [
+      "By Name.mod",
+      true
+    ],
+    [
+      "fine.mod",
+      true
+    ],
+    [
+      "lost.mod",
+      false
+    ],
+    [
+      "moved.mod",
+      true
+    ],
+    [
+      "no_inner.mod",
+      true
+    ],
+    [
+      "other_file.mod",
+      true
+    ],
+    [
+      "ugc_111.mod",
+      true
+    ],
+    [
+      "ugc_222.mod",
+      true
+    ],
+    [
+      "ugc_333.mod",
+      true
+    ],
+    [
+      "ugc_444.mod",
+      false
+    ]
+  ],
+  "written": {
+    "docs/mod/By Name.mod": "name=\"By: Name\"\r\npath=\"mod/By Name\"\r\n",
+    "docs/mod/fine.mod": "name=\"Fine\"\r\nversion=\"1\"\r\npath=\"mod/fine\"\r\n",
+    "docs/mod/moved.mod": "name=\"Moved\"\r\nversion=\"2\"\r\npath=\"mod/moved\"\r\n",
+    "docs/mod/no_inner.mod": "name=\"No inner é\"\r\npath=\"mod/no_inner\"\r\ntags={ \"a\" }\r\n",
+    "docs/mod/no_inner/descriptor.mod": "name=\"No inner é\"\r\npath=\"mod/no_inner\"\r\ntags={ \"a\" }\r\n",
+    "docs/mod/other_file.mod": "name=\"By: Name\"\r\npath=\"mod/By Name\"\r\n",
+    "docs/mod/ugc_111.mod": "﻿name=\"Workshop\"\r\nversion=\"4\"\r\npicture=\"p.png\"\r\npath=\"<HERE-SLASHES>/workshop/1158310/111\"\r\nremote_file_id=\"111\"\r\n",
+    "docs/mod/ugc_222.mod": "﻿name=\"From json\"\r\ntags={ \"x\" }\r\nversion=\"3\"\r\nsupported_version=\"1.1\"\r\npath=\"<HERE-SLASHES>/workshop/1158310/222\"\r\nremote_file_id=\"222\"\r\npicture=\"thumbnail.png\"\r\n",
+    "docs/mod/ugc_333.mod": "﻿name=\"Workshop Mod 333\"\r\npath=\"<HERE-SLASHES>/workshop/1158310/333\"\r\nremote_file_id=\"333\"\r\n"
+  },
+  "deleted": []
+}

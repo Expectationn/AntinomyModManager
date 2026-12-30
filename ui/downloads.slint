@@ -1,0 +1,145 @@
+import { ListView } from "std-widgets.slint";
+import { Badge, IconButton, Icons, PushButton, Theme, Thumb } from "theme.slint";
+
+export enum DownloadState { queued, running, paused, installing, done, failed, cancelled }
+
+export struct DownloadRow {
+    id: int,
+    title: string,
+    // The chosen file, if the mod's page offers several
+    file: string,
+    game: string,
+    accent: color,
+    source: string,
+    state: DownloadState,
+    part: float,
+    text: string,
+    can-pause: bool,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export global Downloads {
+    in property <[DownloadRow]> rows;
+    in property <string> summary: "0 active • 0 total";
+    // Whether there is anything to clear
+    in property <bool> finished;
+    in-out property <length> scroll;
+    callback pause(int);
+    callback resume(int);
+    callback cancel(int);
+    callback retry(int);
+    callback dismiss(int);
+    callback open-folder(int);
+    callback clear;
+}
+
+component DownloadCard inherits Rectangle {
+    in property <DownloadRow> item;
+    property <DownloadState> state: root.item.state;
+    property <bool> waiting: root.state == DownloadState.queued || root.state == DownloadState.running;
+    property <color> tint: root.state == DownloadState.done ? #22c55e
+        : root.state == DownloadState.failed ? #ef4444
+        : root.state == DownloadState.paused ? Theme.warn
+        : root.state == DownloadState.cancelled ? #475569 : Theme.accent;
+    height: 90px;
+
+    Rectangle {
+        y: 0;
+        height: 82px;
+        border-radius: 10px;
+        background: Theme.surface;
+        clip: true;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Thumb { width: 56px; height: 56px; source: root.item.thumb; loaded: root.item.has-thumb; } }
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.item.title + (root.item.file != "" ? "  •  " + root.item.file : "");
+                        color: Theme.text;
+                        font-size: 13px;
+                        font-weight: 600;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Badge { text: root.item.game; tint: root.item.accent.brighter(0.4); text-color: Theme.text; }
+                    Badge { text: root.item.source; tint: root.item.source == "MEGA" ? #ef4444 : root.item.source == "SteamCMD" ? Theme.accent : root.item.source == "LoversLab" ? #a855f7 : #14b8a6; text-color: root.item.source == "MEGA" ? #fca5a5 : root.item.source == "SteamCMD" ? Theme.accent-text : root.item.source == "LoversLab" ? #d8b4fe : #5eead4; }
+                }
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.well;
+                    clip: true;
+                    Rectangle { x: 0; width: parent.width * root.item.part; border-radius: 3px; background: root.tint; }
+                }
+                Text {
+                    text: root.item.text;
+                    color: root.state == DownloadState.failed ? Theme.bad
+                        : root.state == DownloadState.done ? Theme.good
+                        : root.state == DownloadState.paused ? Theme.warn : Theme.faint;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 4px;
+                    if root.waiting && root.item.can-pause: IconButton { icon: Icons.pause; tip: "Pause"; clicked => { Downloads.pause(root.item.id); } }
+                    if root.state == DownloadState.paused: IconButton { icon: Icons.play; tint: Theme.good; tip: "Resume"; clicked => { Downloads.resume(root.item.id); } }
+                    if root.state == DownloadState.done: IconButton { icon: Icons.folder; tip: "Open the mod's folder in Explorer"; clicked => { Downloads.open-folder(root.item.id); } }
+                    if root.state == DownloadState.failed || root.state == DownloadState.cancelled: IconButton { icon: Icons.retry; tint: Theme.accent-text; tip: "Download again"; clicked => { Downloads.retry(root.item.id); } }
+                    if root.waiting || root.state == DownloadState.paused: IconButton { icon: Icons.trash; danger: true; tip: "Cancel"; clicked => { Downloads.cancel(root.item.id); } }
+                    if root.state == DownloadState.done || root.state == DownloadState.failed || root.state == DownloadState.cancelled: IconButton { icon: Icons.close; tip: "Remove from this list"; clicked => { Downloads.dismiss(root.item.id); } }
+                }
+            }
+        }
+    }
+}
+
+export component DownloadsPage inherits VerticalLayout {
+    padding: 16px;
+    spacing: 10px;
+
+    HorizontalLayout {
+        Text { text: Downloads.rows.length == 0 ? "" : Downloads.summary; color: Theme.text; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+        PushButton { text: "Clear Finished"; enabled: Downloads.finished; tip: "Take finished, failed and cancelled downloads off this list"; clicked => { Downloads.clear(); } }
+    }
+
+    Rectangle {
+        ListView {
+            content-y <=> Downloads.scroll;
+            for entry in Downloads.rows: DownloadCard { item: entry; }
+        }
+        if Downloads.rows.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 28px;
+                    background: Theme.surface;
+                    Image { source: Icons.download; colorize: Theme.muted; width: 26px; height: 26px; }
+                }
+            }
+            Text { text: "No downloads yet"; color: Theme.text; font-size: 15px; font-weight: 700; horizontal-alignment: center; }
+            Text {
+                text: "Mods you download from mod sites or with SteamCMD appear here,\nand are installed as soon as they are complete.";
+                color: Theme.faint;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

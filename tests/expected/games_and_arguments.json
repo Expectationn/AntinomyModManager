@@ -1,0 +1,71 @@
+{
+  "said": [
+    [
+      [
+        "ck3",
+        "CK3",
+        "Crusader Kings III",
+        "1158310",
+        false,
+        "#1f6aa5"
+      ],
+      [
+        "eu5",
+        "EU5",
+        "Europa Universalis V",
+        "3450310",
+        true,
+        "#d35400"
+      ],
+      [
+        "vic3",
+        "VIC3",
+        "Victoria 3",
+        "529340",
+        true,
+        "#8e44ad"
+      ],
+      [
+        "hoi4",
+        "HOI4",
+        "Hearts of Iron IV",
+        "394360",
+        false,
+        "#27ae60"
+      ],
+      [
+        "eu4",
+        "EU4",
+        "Europa Universalis IV",
+        "236850",
+        false,
+        "#f39c12"
+      ]
+    ],
+    [
+      [
+        "-a",
+        "b c",
+        "d e"
+      ],
+      [
+        "x \" y",
+        "C:\\Games\\n"
+      ],
+      [
+        ""
+      ],
+      null,
+      null,
+      [
+        "a",
+        "b#c"
+      ],
+      [
+        "--k=v wz"
+      ]
+    ]
+  ],
+  "written": {},
+  "deleted": []
+}

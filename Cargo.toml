@@ -1,0 +1,69 @@
+[package]
+name = "antinomy-mod-manager"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Playsets, mods and mod tools for Paradox games"
+
+[lib]
+name = "antinomy"
+
+[[bin]]
+name = "AntinomyModManager"
+path = "src/main.rs"
+
+[features]
+# Tests that run the app without a window, see src/headless.rs
+headless = []
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-femtovg", "renderer-software", "raw-window-handle-06"] }
+wry = "0.58.2"
+tao = "0.38.0"
+# Same versions wry uses, for the parts of WebView2 it does not wrap
+webview2-com = "0.39"
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+scraper = "0.29.0"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+dirs = "7"
+raw-window-handle = "0.6"
+rfd = { version = "0.18", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+ureq = { version = "3.6.1", default-features = false, features = ["native-tls", "gzip"] }
+aes = "0.9.4"
+ctr = "0.10.1"
+cbc = "0.2.1"
+url = "2"
+indexmap = "2"
+# Release packages; unpacking is left to tools/7z.exe, which reads more formats
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[build-dependencies]
+winresource = "0.1"
+slint-build = "1.19.1"
+
+[profile.release]
+debug = false
+strip = true
+
+# Fast rebuilds for tests; dependencies are optimized once
+[profile.dev]
+debug = 0
+[profile.dev.package."*"]
+opt-level = 1

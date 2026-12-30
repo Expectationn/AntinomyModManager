@@ -1,0 +1,21 @@
+{
+  "said": [
+    [
+      "-debug_mode",
+      "-develop",
+      "two words"
+    ],
+    [
+      "ck3",
+      "vic3",
+      "hoi4",
+      "eu4"
+    ],
+    "<found on this PC>\\dlc_load.json",
+    true
+  ],
+  "written": {
+    "AntinomyModManager/config.json": "{\r\n    \"visible_games\": [\r\n        \"ck3\",\r\n        \"vic3\",\r\n        \"hoi4\",\r\n        \"eu4\"\r\n    ],\r\n    \"games\": {\r\n        \"ck3\": {\r\n            \"data_path\": \"<found on this PC>\",\r\n            \"steam_app_id\": \"1158310\",\r\n            \"launch_args\": \"-develop \\\"two words\\\" -debug_mode\",\r\n            \"binary_path\": \"<found on this PC>\",\r\n            \"debug_mode\": true,\r\n            \"steam_workshop_path\": \"<found on this PC>\",\r\n            \"ll_category_url\": \"https://www.loverslab.com/files/category/263-crusader-kings-3/\"\r\n        },\r\n        \"eu5\": {\r\n            \"data_path\": \"<found on this PC>\",\r\n            \"binary_path\": \"<found on this PC>\",\r\n            \"steam_app_id\": \"3450310\",\r\n            \"debug_mode\": false,\r\n            \"launch_args\": \"\",\r\n            \"steam_workshop_path\": \"<found on this PC>\"\r\n        },\r\n        \"vic3\": {\r\n            \"data_path\": \"<found on this PC>\",\r\n            \"binary_path\": \"<found on this PC>\",\r\n            \"steam_app_id\": \"529340\",\r\n            \"debug_mode\": true,\r\n            \"launch_args\": \"\",\r\n            \"steam_workshop_path\": \"<found on this PC>\"\r\n        },\r\n        \"hoi4\": {\r\n            \"data_path\": \"<found on this PC>\",\r\n            \"binary_path\": \"<found on this PC>\",\r\n            \"steam_app_id\": \"394360\",\r\n            \"debug_mode\": false,\r\n            \"launch_args\": \"\",\r\n            \"steam_workshop_path\": \"<found on this PC>\"\r\n        },\r\n        \"eu4\": {\r\n            \"data_path\": \"<found on this PC>\",\r\n            \"binary_path\": \"<found on this PC>\",\r\n            \"steam_app_id\": \"236850\",\r\n            \"debug_mode\": false,\r\n            \"launch_args\": \"\",\r\n            \"steam_workshop_path\": \"<found on this PC>\"\r\n        }\r\n    },\r\n    \"active_game\": \"ck3\",\r\n    \"enable_loverslab\": false,\r\n    \"appearance_mode\": \"dark\",\r\n    \"steam_username\": \"me\",\r\n    \"loverslab_allowed\": true\r\n}"
+  },
+  "deleted": []
+}

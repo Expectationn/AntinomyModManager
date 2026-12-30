@@ -1,0 +1,24 @@
+{
+  "said": [
+    "my_playset_compatch.mod",
+    "My Playset! Compatch",
+    "mod/my_playset_compatch",
+    [],
+    [
+      "common/defines/00_a.txt",
+      "gui/new.gui",
+      "events/e.txt",
+      "gfx/part.dds"
+    ]
+  ],
+  "written": {
+    "mod/my_playset_compatch.mod": "version=\"1.0.0\"\r\ntags={\r\n\t\"Fixes\"\r\n\t\"Utilities\"\r\n}\r\nname=\"My Playset! Compatch\"\r\npicture=\"thumbnail.png\"\r\nsupported_version=\"1.*.*\"\r\npath=\"mod/my_playset_compatch\"\r\n",
+    "mod/my_playset_compatch/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"local_compatch\",\r\n  \"game\": \"ck3\",\r\n  \"title\": \"My Playset! Compatch\",\r\n  \"playset\": \"My Playset!\"\r\n}",
+    "mod/my_playset_compatch/common/defines/00_a.txt": "﻿line_0 = { value = 0 }\nline_1 = { value = 1 }\nline_2 = { value = 2 }\nline_3 = { value = 3 }\nline_4 = { value = 4 }\nline_5 = { value = 5 }\nline_6 = { value = 6 }\nline_7 = { value = 7 }\nline_8 = { value = 8 }\nline_9 = { value = 9 }\nline_10 = { value = 10 }\nline_11 = { value = 11 }\nline_12 = { value = 12 }\nline_13 = { value = 13 }\nline_14 = { value = 14 }\nline_15 = { value = 15 }\nline_16 = { value = 16 }\nline_17 = { value = 17 }\nline_18 = { value = 18 }\nline_19 = { value = 19 }\nline_20 = { value = 20 }\nline_21 = { value = 21 }\nline_22 = { value = 22 }\nline_23 = { value = 23 }\nline_24 = { value = 24 }\nline_25 = { value = 25 }\nline_26 = { value = 26 }\ngamma = 1\nline_28 = { value = 28 }\nline_29 = { value = 29 }\n",
+    "mod/my_playset_compatch/descriptor.mod": "version=\"1.0.0\"\r\ntags={\r\n\t\"Fixes\"\r\n\t\"Utilities\"\r\n}\r\nname=\"My Playset! Compatch\"\r\npicture=\"thumbnail.png\"\r\nsupported_version=\"1.*.*\"\r\n",
+    "mod/my_playset_compatch/events/e.txt": "line_0 = { value = 0 }\nline_1 = { value = 1 }\nline_2 = { value = 2 }\nline_3 = { value = 3 }\nline_4 = { value = 4 }\ngamma\nline_6 = { value = 6 }\nline_7 = { value = 7 }\nline_8 = { value = 8 }\ngamma\nline_10 = { value = 10 }\nline_11 = { value = 11 }\nline_12 = { value = 12 }\nline_13 = { value = 13 }\nline_14 = { value = 14 }\nline_15 = { value = 15 }\nline_16 = { value = 16 }\nline_17 = { value = 17 }\nline_18 = { value = 18 }\nline_19 = { value = 19 }\nline_20 = { value = 20 }\nline_21 = { value = 21 }\nline_22 = { value = 22 }\nline_23 = { value = 23 }\nline_24 = { value = 24 }\nline_25 = { value = 25 }\nline_26 = { value = 26 }\nline_27 = { value = 27 }\nline_28 = { value = 28 }\nline_29 = { value = 29 }\n",
+    "mod/my_playset_compatch/gfx/part.dds": "\u0000\u0001one",
+    "mod/my_playset_compatch/gui/new.gui": "b = { }"
+  },
+  "deleted": []
+}

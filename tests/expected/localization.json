@@ -1,0 +1,90 @@
+{
+  "said": [
+    [
+      [
+        "a_title",
+        "Quoted"
+      ],
+      [
+        "b.d",
+        "Text: more"
+      ],
+      [
+        "my_mod_event.0001.t",
+        "My Mod Event 0001"
+      ],
+      [
+        "empty_desc",
+        ""
+      ],
+      [
+        "x",
+        "say hi"
+      ]
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      "my_mod_gr_e_ii",
+      "x_y",
+      "custom_mod",
+      "custom_mod",
+      "allcaps_name_desc",
+      "a_b_c",
+      "desc"
+    ],
+    [
+      "My mod: größe ii",
+      "   X--y ",
+      "",
+      "###",
+      "Allcaps Name",
+      "A B C",
+      "_desc"
+    ],
+    [
+      [
+        5,
+        0
+      ],
+      [
+        5,
+        0
+      ],
+      [
+        5,
+        0
+      ],
+      [
+        5,
+        0
+      ]
+    ],
+    [
+      [
+        "german",
+        3
+      ]
+    ],
+    [
+      [
+        "k",
+        "localization/x_l_english.yml"
+      ],
+      [
+        "lost_key",
+        "localization/x_l_english.yml"
+      ]
+    ]
+  ],
+  "written": {
+    "mod/beta/localization/german/the_beta_synced_l_german.yml": "﻿l_german:\n used_key:0 \"a\"\n lost_key:0 \"b\"\n dec_desc:0 \"d\"\n",
+    "mod/gamma/localisation/g_l_simp_chinese.yml": "﻿l_simp_chinese:\n a_title:0 \"Quoted\"\n b.d:0 \"Text: more\"\n my_mod_event.0001.t:0 \"My Mod Event 0001\"\n empty_desc:0 \"Empty\"\n x:0 \"say hi\"\n",
+    "mod/gamma/localisation/simp_chinese/g_l_simp_chinese.yml": "﻿l_simp_chinese:\n a_title:0 \"Quoted\"\n b.d:0 \"Text: more\"\n my_mod_event.0001.t:0 \"My Mod Event 0001\"\n empty_desc:0 \"Empty\"\n x:0 \"say hi\"\n",
+    "mod/gamma/localization/simp_chinese/g_l_simp_chinese.yml": "﻿l_simp_chinese:\n a_title:0 \"Quoted\"\n b.d:0 \"Text: more\"\n my_mod_event.0001.t:0 \"My Mod Event 0001\"\n empty_desc:0 \"Empty\"\n x:0 \"say hi\"\n",
+    "mod/gamma/main_menu/localization/simp_chinese/g_l_simp_chinese.yml": "﻿l_simp_chinese:\n a_title:0 \"Quoted\"\n b.d:0 \"Text: more\"\n my_mod_event.0001.t:0 \"My Mod Event 0001\"\n empty_desc:0 \"Empty\"\n x:0 \"say hi\"\n"
+  },
+  "deleted": []
+}

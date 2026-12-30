@@ -1,0 +1,18 @@
+{
+  "said": [
+    "Größe 'und' Macht",
+    "groesse_macht.mod",
+    "groesse_macht",
+    "groesse_macht\\localisation\\english\\groesse_macht_l_english.yml"
+  ],
+  "written": {
+    "groesse_macht.mod": "version=\"1.0\"\ntags={\n\t\"Fixes\"\n\t\"Total Conversion\"\n}\nname=\"Größe 'und' Macht\"\npicture=\"thumbnail.png\"\nsupported_version=\"1.12.*\"\npath=\"mod/groesse_macht\"\n",
+    "groesse_macht/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"scaffolded\",\r\n  \"game\": \"hoi4\",\r\n  \"title\": \"Größe 'und' Macht\",\r\n  \"version\": \"1.0\"\r\n}",
+    "groesse_macht/common": null,
+    "groesse_macht/descriptor.mod": "version=\"1.0\"\ntags={\n\t\"Fixes\"\n\t\"Total Conversion\"\n}\nname=\"Größe 'und' Macht\"\npicture=\"thumbnail.png\"\nsupported_version=\"1.12.*\"\n",
+    "groesse_macht/events/groesse_macht_events.txt": "﻿add_namespace = groesse_macht\n\ncountry_event = {\n\tid = groesse_macht.1\n\ttitle = groesse_macht.1.t\n\tdesc = groesse_macht.1.d\n\tpicture = GFX_report_event_generic_read_write\n\tis_triggered_only = yes\n\n\toption = {\n\t\tname = groesse_macht.1.a\n\t}\n}\n",
+    "groesse_macht/history": null,
+    "groesse_macht/localisation/english/groesse_macht_l_english.yml": "﻿l_english:\n # Localization for Größe 'und' Macht\n groesse_macht_title:0 \"Größe 'und' Macht\"\n groesse_macht_desc:0 \"Created with Antinomy Mod Manager\"\n groesse_macht.1.t:0 \"Größe 'und' Macht\"\n groesse_macht.1.d:0 \"Your first event.\"\n groesse_macht.1.a:0 \"Excellent.\"\n"
+  },
+  "deleted": []
+}

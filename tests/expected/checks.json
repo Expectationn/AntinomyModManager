@@ -1,0 +1,113 @@
+{
+  "said": [
+    [
+      16,
+      [
+        [
+          [
+            "localization/c_l_french.yml",
+            1,
+            "Missing UTF-8 with BOM (\\xef\\xbb\\xbf) signature — Clausewitz engine will ignore this localization file!"
+          ],
+          [
+            "localization/empty.yml",
+            1,
+            "Missing UTF-8 with BOM (\\xef\\xbb\\xbf) signature — Clausewitz engine will ignore this localization file!"
+          ],
+          [
+            "localization/empty.yml",
+            1,
+            "Missing valid language header (expected 'l_english:' on first line, found '')."
+          ],
+          [
+            "localization/english/b_l_german.yml",
+            1,
+            "Missing UTF-8 with BOM (\\xef\\xbb\\xbf) signature — Clausewitz engine will ignore this localization file!"
+          ],
+          [
+            "localization/english/b_l_german.yml",
+            2,
+            "Missing valid language header (expected 'l_german:' on first line, found 'key_b:0 \"caf�\"')."
+          ]
+        ],
+        [
+          [
+            "common/open.txt",
+            1,
+            "Unclosed '{' block (2 open vs 1 close, +1 unclosed) near line 1."
+          ],
+          [
+            "events/my.txt",
+            8,
+            "Unexpected extra '}' (2 open vs 3 close, 1 extra close) near line 8."
+          ],
+          [
+            "gui/open.gui",
+            1,
+            "Unclosed '{' block (2 open vs 1 close, +1 unclosed) near line 1."
+          ]
+        ],
+        [],
+        [
+          [
+            "events/my.txt",
+            2,
+            "Key 'my_mod.d' (desc = my_mod.d) is not defined in this mod's localization .yml files."
+          ]
+        ]
+      ]
+    ],
+    [
+      10,
+      [
+        [],
+        [],
+        [
+          [
+            "descriptor.mod",
+            1,
+            "Version mismatch: descriptor.mod has '2.0' vs beta.mod '1.0'."
+          ],
+          [
+            "descriptor.mod",
+            1,
+            "Active replace_path rule: replace_path=\"common\\traits\" (completely overrides vanilla folder)"
+          ]
+        ],
+        []
+      ]
+    ],
+    [
+      0,
+      [
+        [],
+        [],
+        [
+          [
+            "gone.mod",
+            1,
+            "Mod content folder does not exist on disk: '<HERE>\\mod\\gone'"
+          ]
+        ],
+        []
+      ]
+    ],
+    [
+      9,
+      [
+        [],
+        [
+          [
+            "common/traits/broken.txt",
+            1,
+            "Unexpected extra '}' (1 open vs 2 close, 1 extra close) near line 1."
+          ]
+        ],
+        [],
+        []
+      ]
+    ]
+  ],
+  "written": {},
+  "deleted": []
+}

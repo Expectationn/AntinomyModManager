@@ -1,0 +1,97 @@
+# Working on Antinomy Mod Manager
+
+Settings, playsets and sign-ins are in `%LOCALAPPDATA%\AntinomyModManager`. Only one copy of the app can be open at a time.
+
+- **Steam Workshop**: the app never signs in to Steam. Browsing needs no account, and subscribing and unsubscribing
+  happen in Steam: the app opens the mod there (`steam://`), or its web page if Steam isn't installed. Steam's terms don't
+  allow programs to act for an account, so keep it that way. SteamCMD downloads go through the download queue.
+- **Paradox Mods**, **Nexus Mods** and **ModDB**: the lists and mod pages come from what the sites offer to programs, without
+  an account: the public API of Nexus Mods, the one behind the Paradox Mods website (it has no documentation, so it can
+  change), and ModDB's feed of its newest files. Nexus Mods wants apps to be registered with it before they are released to the
+  public, and its rules forbid reading its web pages with a program.
+- A download opens the site's own page. The browser process puts it in the app's window as a child window, so nothing the app
+  draws can be in front of it: it is hidden while a dialog is open. The person signs in there, and chooses Slow download on
+  Nexus Mods. The app presses a button on one site only: Download on the page of a Paradox mod the person chose in the app.
+  It takes over downloads of `.zip`, `.7z` and `.rar` files, refuses all others, and stops windows that open by themselves.
+  To add a site, add it to `SITES` in `src/sites.rs` and to `src/listing.rs`.
+- **Adult Mods (18+)** is off until someone who says they are an adult turns it on in Settings and signs in to LoversLab
+  (`loverslab_allowed` in `config.json`). Without a sign-in its tab lists no mods.
+- **Adult Mods (18+)** and **Downloads**: you sign in, and pass any browser check, yourself in a WebView2 window; the app
+  then reads pages and downloads through it, and installs what it downloads.
+
+The browser windows keep their sign-ins in the `browser` folder there: `webview` for LoversLab, MEGA and the mod
+sites. Delete it to sign out of all of them.
+
+## Installer
+
+    .\build_installer.ps1
+
+builds `dist\AntinomyModManager-Setup-<version>.exe` from the app, `tools/7z.exe`, and the licenses of everything in it.
+The version is in `Cargo.toml` and `installer/Cargo.toml`. The setup program and the uninstaller are in `installer/`:
+
+- It installs to `%LOCALAPPDATA%\Programs\Antinomy Mod Manager`, for one account, without administrator rights.
+- `--quiet` asks nothing, and `--folder PATH` chooses another folder.
+- An update that fails puts the old files back. Uninstalling deletes only the files it installed, never settings or mods.
+- With `ANTINOMY_SETUP_TEST` set to a folder, shortcuts go in there and the list of installed apps isn't touched.
+- `cargo test --manifest-path installer/Cargo.toml` tests it in a temporary folder.
+
+Neither program is signed.
+
+## Run
+
+    cargo run --release                  # the app
+    cargo test --release                 # runs the tests
+    cargo run --release -- --bench 300   # timings with 300 copies of your mods (0 = your real list)
+
+`$env:SLINT_BACKEND = "winit-software"` draws without the GPU and uses far less memory.
+
+To try it on a copy of your data, set `ANTINOMY_APP_DATA` to a folder holding copies of `config.json` and
+`playsets.json`. The game folders named in that `config.json` are still the ones it writes to.
+
+## Tests
+
+The app was first written in Python. Many tests compare with what that version did with the same input: its answers and the
+files it wrote are in `tests/expected`. They can't be recorded again, so change one by hand if the app should behave
+differently now, and say why in the test. In them, `<HERE>` stands for the test's own folder.
+
+To check the screens without opening a window:
+
+    cargo build --features headless --target-dir target/headless
+
+This build reads commands such as `click 337 71`, `type hello` and `shot picture.png` from standard input, and draws to
+picture files. `src/headless.rs` lists them all. It prints what it would open in Explorer instead of opening it, and only
+starts with `ANTINOMY_APP_DATA` set. Every folder in that `config.json` has to exist: the app looks for the real one
+otherwise. File dialogs still open, so don't press their buttons. The other browser windows
+work but stay hidden. `ANTINOMY_TRIAL_SITE` set to an address replaces every mod site, for a made-up one on this PC,
+and `ANTINOMY_TRIAL_LISTS` does so for their lists: `/nexus`, `/paradox_mods` and `/moddb` below it.
+
+## Layout
+
+| File | What it does |
+|---|---|
+| `src/config.rs`, `src/games.rs` | Settings, finding games |
+| `src/playsets.rs`, `src/order.rs` | Playset file, moving mods |
+| `src/editor.rs` | Selection, undo, filtering, dragging |
+| `src/load_order.rs` | Load-order files, launching |
+| `src/scan.rs`, `src/workshop.rs` | Finds and classifies mods |
+| `src/install.rs`, `src/archive.rs` | Installing, repairing, uninstalling; unpacking with `tools/7z.exe` |
+| `src/records.rs`, `src/signature.rs` | Installed LoversLab mods and their updates |
+| `src/category.rs`, `src/modpage.rs`, `src/description.rs` | Reads LoversLab's lists, mod pages and descriptions |
+| `src/browser.rs` | The browser process: sign-in, pages, pictures, downloads |
+| `src/ads.rs` | The ad services that are not loaded in the tabs of the mod websites |
+| `src/sites.rs`, `src/app/mod_sites.rs` | The mod websites and their switches |
+| `src/listing.rs`, `src/app/site_list.rs` | The lists and mod pages of the mod websites |
+| `src/mega.rs` | Downloads from MEGA |
+| `src/app/downloads.rs` | The download queue |
+| `src/steam.rs`, `src/bbcode.rs` | Workshop lists and mod pages |
+| `src/steamcmd.rs` | Downloads with SteamCMD |
+| `src/app/workshop.rs` | The Workshop tab |
+| `src/conflicts.rs`, `src/diff.rs` | Conflicts between mods, comparing and merging files, compatches |
+| `src/creator.rs`, `src/loc.rs` | New mods, localization files |
+| `src/validate.rs`, `src/release.rs` | Checks, fixes and release packages |
+| `src/gamelog.rs` | Reads the game's logs |
+| `src/app/tools/` | The Mod Tools tab |
+| `src/lock.rs` | One app at a time |
+| `src/app/`, `ui/` | The window |
+| `installer/` | The setup program and the uninstaller |
+| `tests/` | The tests, with the first version's answers in `tests/expected` |

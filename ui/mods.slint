@@ -1,0 +1,123 @@
+import { LineEdit, ListView } from "std-widgets.slint";
+import { Badge, ButtonKind, IconButton, Icons, PushButton, Segments, SourceBadge, Theme, Thumb } from "theme.slint";
+
+export struct ModRow {
+    id: int,
+    title: string,
+    meta: string,
+    source: string,      // "steam", "loverslab", "local", or a website's name
+    valid: bool,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export global Mods {
+    in property <[ModRow]> rows;
+    in property <string> stats;
+    in property <[string]> filter-labels: ["All", "18+ Mods", "Steam Workshop", "Local"];
+    in-out property <int> filter;
+    in-out property <string> query;
+    in property <string> empty-text: "Reading your mod folder…";
+    // While a mod is being installed, repaired or uninstalled
+    in property <bool> busy;
+    in property <string> status: "Ready";
+    in property <bool> status-error;
+    in-out property <length> scroll;
+    callback refresh;
+    callback show-file(int);
+    callback open-folder(int);
+    callback rescan;
+    callback open-mod-folder;
+    callback install;
+    callback repair(int);
+    callback repair-all;
+    callback uninstall(int);
+}
+
+component ModCard inherits Rectangle {
+    in property <ModRow> item;
+    property <bool> hovered: hover.has-hover || tools.has-hover;
+    height: 62px;
+
+    Rectangle {
+        y: 0;
+        height: 58px;
+        border-radius: 8px;
+        clip: true;
+        background: root.hovered ? Theme.surface-hover : Theme.surface;
+        hover := TouchArea { }
+        if !root.item.valid: Rectangle { x: 0; width: 3px; background: #ef4444; }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Thumb { source: root.item.thumb; loaded: root.item.has-thumb; } }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: root.item.title; color: Theme.text; font-size: 14px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                    if root.item.source != "local": SourceBadge { source: root.item.source; }
+                    if !root.item.valid: Badge { text: "Files Not Found"; tint: #ef4444; text-color: Theme.bad; }
+                }
+                Text { text: root.item.meta; color: Theme.faint; font-size: 12px; overflow: elide; }
+            }
+            Rectangle {
+                width: buttons.preferred-width;
+                tools := TouchArea {
+                    buttons := HorizontalLayout {
+                        spacing: 2px;
+                        // Out of the way until the row is pointed at, unless the mod has a problem
+                        visible: root.hovered || !root.item.valid;
+                        VerticalLayout { alignment: center; PushButton { text: "Repair"; icon: Icons.wrench; has-icon: true; kind: root.item.valid ? ButtonKind.ghost : ButtonKind.plain; enabled: !Mods.busy; tip: "Write its .mod file again, pointing at where its files are"; clicked => { Mods.repair(root.item.id); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.file; tip: "Show its .mod file in Explorer"; clicked => { Mods.show-file(root.item.id); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.folder; enabled: root.item.valid; tip: "Open its folder in Explorer"; clicked => { Mods.open-folder(root.item.id); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.trash; tip: "Uninstall"; danger: true; enabled: !Mods.busy; clicked => { Mods.uninstall(root.item.id); } } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ModsPage inherits VerticalLayout {
+    padding: 16px;
+    spacing: 10px;
+
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: Mods.stats; color: Theme.text; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; overflow: elide; }
+        PushButton { text: "Rescan"; icon: Icons.retry; has-icon: true; enabled: !Mods.busy; tip: "Read the mod folder again"; clicked => { Mods.rescan(); } }
+        PushButton { text: "Mod Folder"; icon: Icons.folder; has-icon: true; tip: "Open the game's mod folder in Explorer"; clicked => { Mods.open-mod-folder(); } }
+        PushButton { text: "Repair All"; icon: Icons.wrench; has-icon: true; kind: ButtonKind.plain; enabled: !Mods.busy; tip: "Check every mod and fix the ones the game can't find"; clicked => { Mods.repair-all(); } }
+        PushButton { text: "Install Archive"; icon: Icons.package; has-icon: true; kind: ButtonKind.primary; enabled: !Mods.busy; tip: "Install a mod from a .zip, .rar or .7z file"; clicked => { Mods.install(); } }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        LineEdit {
+            height: 32px;
+            text <=> Mods.query;
+            placeholder-text: "Search by name, filename, version, or Workshop ID";
+            edited => { Mods.refresh(); }
+        }
+        Segments { labels: Mods.filter-labels; current: Mods.filter; picked(i) => { Mods.filter = i; Mods.refresh(); } }
+    }
+
+    Rectangle {
+        ListView {
+            content-y <=> Mods.scroll;
+            for entry in Mods.rows: ModCard { item: entry; }
+        }
+        if Mods.rows.length == 0: Text {
+            text: Mods.empty-text;
+            color: Theme.faint;
+            font-size: 13px;
+        }
+    }
+    Text { text: Mods.status; color: Mods.status-error ? Theme.bad : Theme.faint; font-size: 12px; overflow: elide; }
+}

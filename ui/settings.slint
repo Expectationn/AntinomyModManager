@@ -1,0 +1,222 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { ButtonKind, IconButton, Icons, Panel, PushButton, Theme, Tick } from "theme.slint";
+
+export struct GameTick {
+    id: string,
+    code: string,
+    name: string,
+    visible: bool,
+}
+
+export struct SiteTick {
+    id: string,
+    name: string,
+    on: bool,
+}
+
+export enum PathKind { data, binary, workshop }
+
+export global Settings {
+    in property <string> game-title;
+    in property <bool> has-adult-browser;
+    in property <bool> adult-browser;
+    // Waiting for the person to sign in
+    in property <bool> adult-turning-on;
+    in property <[GameTick]> games;
+    in property <[SiteTick]> sites;
+    in property <bool> block-ads;
+    in-out property <string> steam-user;
+    in-out property <string> data;
+    in-out property <string> binary;
+    in-out property <string> workshop;
+    in-out property <string> app-id;
+    in-out property <string> launch-args;
+    in-out property <string> category-url;
+    in property <string> cache-size;
+    in property <string> about;
+    in property <string> data-dir;
+    in property <string> status;
+
+    callback turn-on-adult;
+    callback turn-off-adult;
+    callback show-game(string, bool);
+    callback set-site(string, bool);
+    callback set-block-ads(bool);
+    callback browse(PathKind);
+    callback detect(PathKind);
+    callback detect-all;
+    callback save;
+    callback clear-cache;
+    callback open-data-dir;
+    callback open-crash-log;
+}
+
+component Card inherits Panel {
+    in property <string> title;
+    in property <string> note;
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 14px;
+        spacing: 10px;
+        Text { text: root.title; color: Theme.text; font-size: 15px; font-weight: 600; }
+        if root.note != "": Text { text: root.note; color: Theme.faint; font-size: 12px; wrap: word-wrap; }
+        @children
+    }
+}
+
+component PathField inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> value;
+    in property <PathKind> kind;
+    spacing: 5px;
+    Text { text: root.label; color: Theme.muted; font-size: 12px; font-weight: 600; }
+    HorizontalLayout {
+        spacing: 6px;
+        LineEdit { height: 32px; text <=> root.value; }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.folder; tip: "Browse"; clicked => { Settings.browse(root.kind); } }
+        }
+        PushButton { text: "Auto-Detect"; kind: ButtonKind.plain; clicked => { Settings.detect(root.kind); } }
+    }
+}
+
+component Line inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 10px;
+    Text { text: root.label; width: 190px; color: Theme.muted; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+    @children
+}
+
+component SiteLine inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> checked;
+    callback toggled(bool);
+    alignment: start;
+    spacing: 12px;
+    HorizontalLayout {
+        alignment: start;
+        Tick { text: root.text; checked: root.checked; toggled(on) => { root.toggled(on); } }
+    }
+    Text { text: root.note; color: Theme.faint; font-size: 12px; vertical-alignment: center; }
+}
+
+export component SettingsPage inherits VerticalLayout {
+    padding: 16px;
+    spacing: 10px;
+
+    ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        VerticalLayout {
+            padding-right: 14px;
+            spacing: 12px;
+            alignment: start;
+
+            Card {
+                title: "General";
+                Line {
+                    label: "Steam username for SteamCMD";
+                    LineEdit { width: 220px; height: 32px; placeholder-text: "anonymous"; text <=> Settings.steam-user; }
+                    Rectangle { }
+                }
+                Line {
+                    label: "Games in the sidebar";
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 16px;
+                        for g in Settings.games: Tick { text: g.code; checked: g.visible; toggled(on) => { Settings.show-game(g.id, on); } }
+                    }
+                }
+            }
+
+            Card {
+                title: "Top Bar Tabs";
+                note: "The places to get mods from that have a tab in the top bar.";
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 22px;
+                    for site in Settings.sites: Tick { text: site.name; checked: site.on; toggled(on) => { Settings.set-site(site.id, on); } }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                SiteLine { text: "Block ads"; checked: Settings.block-ads; note: "On Paradox Mods, Nexus Mods and ModDB. Ads help pay for these sites, and Nexus Mods slows downloads without them."; toggled(on) => { Settings.set-block-ads(on); } }
+            }
+
+            if Settings.has-adult-browser: Card {
+                title: "LoversLab (18+)";
+                note: "Adult mods, in a tab of their own. For adults with a LoversLab account. You sign in on LoversLab's own page; the app never sees your password.";
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: Settings.adult-browser ? "On" : Settings.adult-turning-on ? "Waiting for your LoversLab sign-in…" : "Off";
+                        color: Settings.adult-browser ? Theme.good : Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if Settings.adult-browser: PushButton { text: "Turn Off"; kind: ButtonKind.plain; clicked => { Settings.turn-off-adult(); } }
+                    if !Settings.adult-browser: PushButton {
+                        text: Settings.adult-turning-on ? "Turning On…" : "Turn On";
+                        kind: ButtonKind.plain;
+                        enabled: !Settings.adult-turning-on;
+                        clicked => { Settings.turn-on-adult(); }
+                    }
+                }
+            }
+
+            Card {
+                title: Settings.game-title;
+                PathField { label: "Game data folder (holds the 'mod' folder and the load order file)"; kind: PathKind.data; value <=> Settings.data; }
+                PathField { label: "Game program (.exe)"; kind: PathKind.binary; value <=> Settings.binary; }
+                PathField { label: "Steam Workshop folder (steamapps/workshop/content/<appid>)"; kind: PathKind.workshop; value <=> Settings.workshop; }
+                Line {
+                    label: "Steam AppID";
+                    LineEdit { width: 180px; height: 32px; text <=> Settings.app-id; }
+                    Rectangle { }
+                }
+                Line {
+                    label: "Extra launch options";
+                    LineEdit { height: 32px; placeholder-text: "e.g. -develop -skiplauncher (-debug_mode has its own button, Debug, at the top)"; text <=> Settings.launch-args; }
+                }
+                if Settings.has-adult-browser && Settings.adult-browser: Line {
+                    label: "LoversLab category address";
+                    LineEdit { height: 32px; text <=> Settings.category-url; }
+                }
+            }
+
+            Card {
+                title: "Cache & Storage";
+                note: "Cached thumbnails and temporary extracted archives. Your settings, playsets, and sign-ins are never touched.";
+                HorizontalLayout {
+                    Text { text: Settings.cache-size; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    PushButton { text: "Clear Local Cache"; icon: Icons.trash; has-icon: true; kind: ButtonKind.danger; clicked => { Settings.clear-cache(); } }
+                }
+            }
+
+            Card {
+                title: Settings.about;
+                note: "App data & logs: " + Settings.data-dir;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    PushButton { text: "Open Data Folder"; icon: Icons.folder; has-icon: true; kind: ButtonKind.plain; clicked => { Settings.open-data-dir(); } }
+                    PushButton { text: "Open Crash Log"; icon: Icons.file; has-icon: true; kind: ButtonKind.plain; clicked => { Settings.open-crash-log(); } }
+                }
+            }
+        }
+    }
+
+    Panel {
+        HorizontalLayout {
+            padding: 10px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            PushButton { text: "Auto-Detect All Paths"; icon: Icons.retry; has-icon: true; kind: ButtonKind.plain; clicked => { Settings.detect-all(); } }
+            Text { text: Settings.status; color: Theme.good; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            PushButton { text: "Save Settings"; icon: Icons.save; has-icon: true; kind: ButtonKind.primary; clicked => { Settings.save(); } }
+        }
+    }
+}

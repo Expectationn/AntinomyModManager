@@ -1,0 +1,167 @@
+{
+  "said": [
+    [
+      [
+        "7",
+        "Sevén",
+        "Unknown",
+        "1.0",
+        "",
+        "Unknown date",
+        "",
+        ""
+      ],
+      [
+        "77",
+        "Signed one",
+        "Unknown",
+        "N/A",
+        "",
+        "Unknown date",
+        "",
+        ""
+      ]
+    ],
+    [
+      "1.0",
+      [],
+      []
+    ],
+    [
+      "0.1",
+      [],
+      []
+    ],
+    [
+      "1.1b",
+      [
+        "Alpha (1.20 'Crozier')"
+      ],
+      [
+        [
+          "Alpha (1.20 'Crozier').mod",
+          "Alpha (1.21 'Florin').mod"
+        ]
+      ]
+    ],
+    [
+      "installed",
+      "update_available",
+      "update_available",
+      "not_installed",
+      "installed"
+    ],
+    [
+      "3",
+      [],
+      []
+    ],
+    [
+      "3.1",
+      [
+        "Twin One"
+      ],
+      [
+        [
+          "Twin One.mod",
+          "Twin One 3.1.mod"
+        ]
+      ]
+    ],
+    [
+      "5",
+      [
+        "Twin One 3.1",
+        "Twin Three",
+        "Twin Two"
+      ],
+      [
+        [
+          "Twin One 3.1.mod",
+          "Omega.mod"
+        ],
+        [
+          "Twin Three.mod",
+          "Omega.mod"
+        ],
+        [
+          "Twin Two.mod",
+          "Omega.mod"
+        ]
+      ]
+    ],
+    [
+      [
+        "7",
+        "Sevén",
+        "Anna Ü",
+        "1.0",
+        "",
+        "Unknown date",
+        "",
+        "https://static.loverslab.com/7.png"
+      ],
+      [
+        "77",
+        "Signed one",
+        "Unknown",
+        "N/A",
+        "",
+        "Unknown date",
+        "",
+        ""
+      ],
+      [
+        "50",
+        "My Local Mod [CK3]",
+        "Anna Ü",
+        "0.9",
+        "<NOW>",
+        "Local v0.9",
+        "https://www.loverslab.com/files/file/50-x/",
+        "https://static.loverslab.com/50.png"
+      ],
+      [
+        "10",
+        "Alpha",
+        "Anna Ü",
+        "1.1b",
+        "2026-12-03T00:00:00Z",
+        "now (2026-12-03T00:00:00Z)",
+        "https://www.loverslab.com/files/file/10-x/",
+        "https://static.loverslab.com/10.png"
+      ],
+      [
+        "20",
+        "Twins",
+        "Unknown",
+        "5",
+        "2026-12-06T00:00:00Z",
+        "now (2026-12-06T00:00:00Z)",
+        "https://www.loverslab.com/files/file/20-x/",
+        ""
+      ]
+    ]
+  ],
+  "written": {
+    "AntinomyModManager/installed_ll_mods.json": "{\r\n    \"games\": {\r\n        \"ck3\": {\r\n            \"7\": {\r\n                \"mod_id\": \"7\",\r\n                \"title\": \"Sev\\u00e9n\",\r\n                \"version\": \"1.0\",\r\n                \"local_folder\": \"seven\",\r\n                \"local_mod_file\": \"seven.mod\",\r\n                \"components\": [\r\n                    {\r\n                        \"folder\": \"seven\",\r\n                        \"mod_file\": \"seven.mod\"\r\n                    },\r\n                    {\r\n                        \"folder\": \"seven b\",\r\n                        \"mod_file\": \"b.mod\"\r\n                    }\r\n                ],\r\n                \"thumbnail_url\": \"https://static.loverslab.com/7.png\",\r\n                \"author\": \"Anna \\u00dc\"\r\n            },\r\n            \"77\": {\r\n                \"mod_id\": \"77\",\r\n                \"title\": \"Signed one\",\r\n                \"version\": \"N/A\",\r\n                \"updated_iso\": \"\",\r\n                \"updated_display\": \"\",\r\n                \"url\": \"\",\r\n                \"author\": \"\",\r\n                \"thumbnail_url\": \"\",\r\n                \"local_folder\": \"signed\",\r\n                \"local_mod_file\": \"signed.mod\",\r\n                \"components\": [\r\n                    {\r\n                        \"folder\": \"signed\",\r\n                        \"mod_file\": \"signed.mod\"\r\n                    }\r\n                ],\r\n                \"installed_at\": \"\"\r\n            },\r\n            \"50\": {\r\n                \"mod_id\": \"50\",\r\n                \"title\": \"My Local Mod [CK3]\",\r\n                \"version\": \"0.9\",\r\n                \"updated_iso\": \"2026-12-30T09:46:30Z\",\r\n                \"updated_display\": \"Local v0.9\",\r\n                \"url\": \"https://www.loverslab.com/files/file/50-x/\",\r\n                \"author\": \"Anna \\u00dc\",\r\n                \"thumbnail_url\": \"https://static.loverslab.com/50.png\",\r\n                \"local_folder\": \"My Local Mod\",\r\n                \"local_mod_file\": \"My Local Mod.mod\",\r\n                \"components\": [\r\n                    {\r\n                        \"folder\": \"My Local Mod\",\r\n                        \"mod_file\": \"My Local Mod.mod\"\r\n                    }\r\n                ],\r\n                \"installed_at\": \"2026-12-30T09:46:30Z\"\r\n            },\r\n            \"10\": {\r\n                \"mod_id\": \"10\",\r\n                \"title\": \"Alpha\",\r\n                \"version\": \"1.1b\",\r\n                \"updated_iso\": \"2026-12-03T00:00:00Z\",\r\n                \"updated_display\": \"now (2026-12-03T00:00:00Z)\",\r\n                \"url\": \"https://www.loverslab.com/files/file/10-x/\",\r\n                \"author\": \"Anna \\u00dc\",\r\n                \"thumbnail_url\": \"https://static.loverslab.com/10.png\",\r\n                \"local_folder\": \"Alpha (1.21 'Florin')\",\r\n                \"local_mod_file\": \"Alpha (1.21 'Florin').mod\",\r\n                \"components\": [\r\n                    {\r\n                        \"folder\": \"Alpha (1.21 'Florin')\",\r\n                        \"mod_file\": \"Alpha (1.21 'Florin').mod\"\r\n                    },\r\n                    {\r\n                        \"folder\": \"Alpha - Addon\",\r\n                        \"mod_file\": \"Alpha - Addon.mod\"\r\n                    }\r\n                ],\r\n                \"installed_at\": \"2026-12-30T09:46:30Z\"\r\n            },\r\n            \"20\": {\r\n                \"mod_id\": \"20\",\r\n                \"title\": \"Twins\",\r\n                \"version\": \"5\",\r\n                \"updated_iso\": \"2026-12-06T00:00:00Z\",\r\n                \"updated_display\": \"now (2026-12-06T00:00:00Z)\",\r\n                \"url\": \"https://www.loverslab.com/files/file/20-x/\",\r\n                \"author\": \"\",\r\n                \"thumbnail_url\": \"\",\r\n                \"local_folder\": \"Omega\",\r\n                \"local_mod_file\": \"Omega.mod\",\r\n                \"components\": [\r\n                    {\r\n                        \"folder\": \"Omega\",\r\n                        \"mod_file\": \"Omega.mod\"\r\n                    }\r\n                ],\r\n                \"installed_at\": \"2026-12-30T09:46:30Z\"\r\n            }\r\n        }\r\n    }\r\n}",
+    "AntinomyModManager/playsets.json": "{\r\n    \"games\": {\r\n        \"ck3\": {\r\n            \"active_playset\": \"A\",\r\n            \"playsets\": {\r\n                \"A\": {\r\n                    \"mods\": [\r\n                        {\r\n                            \"filename\": \"x.mod\",\r\n                            \"enabled\": true\r\n                        },\r\n                        {\r\n                            \"filename\": \"Alpha (1.21 'Florin').mod\",\r\n                            \"enabled\": false\r\n                        },\r\n                        {\r\n                            \"filename\": \"Omega.mod\",\r\n                            \"enabled\": true\r\n                        }\r\n                    ]\r\n                },\r\n                \"B\": {\r\n                    \"mods\": [\r\n                        {\r\n                            \"filename\": \"Alpha (1.21 'Florin').mod\",\r\n                            \"enabled\": false\r\n                        }\r\n                    ]\r\n                },\r\n                \"C\": {\r\n                    \"mods\": [\r\n                        {\r\n                            \"filename\": \"Omega.mod\",\r\n                            \"enabled\": true\r\n                        }\r\n                    ]\r\n                }\r\n            }\r\n        }\r\n    }\r\n}",
+    "AntinomyModManager/playsets.json.bak": "{\r\n    \"games\": {\r\n        \"ck3\": {\r\n            \"active_playset\": \"A\",\r\n            \"playsets\": {\r\n                \"A\": {\r\n                    \"mods\": [\r\n                        {\r\n                            \"filename\": \"x.mod\",\r\n                            \"enabled\": true\r\n                        },\r\n                        {\r\n                            \"filename\": \"Alpha (1.21 'Florin').mod\",\r\n                            \"enabled\": false\r\n                        },\r\n                        {\r\n                            \"filename\": \"Omega.mod\",\r\n                            \"enabled\": true\r\n                        }\r\n                    ]\r\n                },\r\n                \"B\": {\r\n                    \"mods\": [\r\n                        {\r\n                            \"filename\": \"Alpha (1.21 'Florin').mod\",\r\n                            \"enabled\": false\r\n                        }\r\n                    ]\r\n                },\r\n                \"C\": {\r\n                    \"mods\": [\r\n                        {\r\n                            \"filename\": \"Omega.mod\",\r\n                            \"enabled\": true\r\n                        }\r\n                    ]\r\n                }\r\n            }\r\n        }\r\n    }\r\n}",
+    "AntinomyModManager/temp_extract": null,
+    "docs/mod/Alpha (1.21 'Florin').mod": "name=\"Alpha (1.21 'Florin')\"\r\nversion=\"1.1\"\r\nsupported_version=\"1.18.*\"\r\npath=\"mod/Alpha (1.21 'Florin')\"\r\n",
+    "docs/mod/Alpha (1.21 'Florin')/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"loverslab\",\r\n  \"game\": \"ck3\",\r\n  \"mod_id\": \"10\",\r\n  \"title\": \"Alpha\",\r\n  \"author\": \"Anna Ü\",\r\n  \"version\": \"1.1b\",\r\n  \"updated_iso\": \"2026-12-03T00:00:00Z\",\r\n  \"updated_display\": \"now (2026-12-03T00:00:00Z)\",\r\n  \"url\": \"https://www.loverslab.com/files/file/10-x/\",\r\n  \"thumbnail_url\": \"https://static.loverslab.com/10.png\",\r\n  \"mod_name\": \"Alpha (1.21 'Florin')\",\r\n  \"mod_version\": \"1.1\",\r\n  \"folder\": \"Alpha (1.21 'Florin')\",\r\n  \"mod_file\": \"Alpha (1.21 'Florin').mod\",\r\n  \"archive\": \"a121.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:30Z\"\r\n}",
+    "docs/mod/Alpha (1.21 'Florin')/common/a.txt": "Alpha (1.21 'Florin')",
+    "docs/mod/Alpha (1.21 'Florin')/descriptor.mod": "name=\"Alpha (1.21 'Florin')\"\nversion=\"1.1\"\nsupported_version=\"1.18.*\"\n",
+    "docs/mod/Alpha - Addon.mod": "name=\"Alpha - Addon\"\r\nversion=\"0.1\"\r\nsupported_version=\"1.18.*\"\r\npath=\"mod/Alpha - Addon\"\r\n",
+    "docs/mod/Alpha - Addon/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"loverslab\",\r\n  \"game\": \"ck3\",\r\n  \"mod_id\": \"10\",\r\n  \"title\": \"Alpha\",\r\n  \"author\": \"Anna Ü\",\r\n  \"version\": \"Latest\",\r\n  \"updated_iso\": \"2026-12-02T00:00:00Z\",\r\n  \"updated_display\": \"now (2026-12-02T00:00:00Z)\",\r\n  \"url\": \"https://www.loverslab.com/files/file/10-x/\",\r\n  \"thumbnail_url\": \"https://static.loverslab.com/10.png\",\r\n  \"mod_name\": \"Alpha - Addon\",\r\n  \"mod_version\": \"0.1\",\r\n  \"folder\": \"Alpha - Addon\",\r\n  \"mod_file\": \"Alpha - Addon.mod\",\r\n  \"archive\": \"addon.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:30Z\"\r\n}",
+    "docs/mod/Alpha - Addon/common/a.txt": "Alpha - Addon",
+    "docs/mod/Alpha - Addon/descriptor.mod": "name=\"Alpha - Addon\"\nversion=\"0.1\"\nsupported_version=\"1.18.*\"\n",
+    "docs/mod/My Local Mod/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"loverslab\",\r\n  \"game\": \"ck3\",\r\n  \"mod_id\": \"50\",\r\n  \"title\": \"My Local Mod [CK3]\",\r\n  \"author\": \"Anna Ü\",\r\n  \"version\": \"0.9\",\r\n  \"updated_iso\": \"2026-12-30T09:46:30Z\",\r\n  \"updated_display\": \"Local v0.9\",\r\n  \"url\": \"https://www.loverslab.com/files/file/50-x/\",\r\n  \"thumbnail_url\": \"https://static.loverslab.com/50.png\",\r\n  \"folder\": \"My Local Mod\",\r\n  \"mod_file\": \"My Local Mod.mod\",\r\n  \"installed_at\": \"2026-12-30T09:46:30Z\"\r\n}",
+    "docs/mod/Omega.mod": "name=\"Omega\"\r\nversion=\"2.0\"\r\nsupported_version=\"1.18.*\"\r\npath=\"mod/Omega\"\r\n",
+    "docs/mod/Omega/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"loverslab\",\r\n  \"game\": \"ck3\",\r\n  \"mod_id\": \"20\",\r\n  \"title\": \"Twins\",\r\n  \"author\": \"\",\r\n  \"version\": \"5\",\r\n  \"updated_iso\": \"2026-12-06T00:00:00Z\",\r\n  \"updated_display\": \"now (2026-12-06T00:00:00Z)\",\r\n  \"url\": \"https://www.loverslab.com/files/file/20-x/\",\r\n  \"thumbnail_url\": \"\",\r\n  \"mod_name\": \"Omega\",\r\n  \"mod_version\": \"2.0\",\r\n  \"folder\": \"Omega\",\r\n  \"mod_file\": \"Omega.mod\",\r\n  \"archive\": \"renamed.zip\",\r\n  \"installed_at\": \"2026-12-30T09:46:30Z\"\r\n}",
+    "docs/mod/Omega/common/a.txt": "Omega",
+    "docs/mod/Omega/descriptor.mod": "name=\"Omega\"\nversion=\"2.0\"\nsupported_version=\"1.18.*\"\n",
+    "docs/mod/seven/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"loverslab\",\r\n  \"game\": \"ck3\",\r\n  \"mod_id\": \"7\",\r\n  \"title\": \"Sevén\",\r\n  \"author\": \"\",\r\n  \"version\": \"1.0\",\r\n  \"updated_iso\": \"\",\r\n  \"updated_display\": \"\",\r\n  \"url\": \"\",\r\n  \"thumbnail_url\": \"\",\r\n  \"folder\": \"seven\",\r\n  \"mod_file\": \"seven.mod\",\r\n  \"installed_at\": \"\"\r\n}"
+  },
+  "deleted": []
+}

@@ -1,0 +1,323 @@
+// Colours and small controls shared by every screen.
+
+export global Theme {
+    out property <color> bg: #101318;
+    out property <color> bar: #0b0d11;
+    // Behind choices and pictures
+    out property <color> well: #0c0e13;
+    out property <color> surface: #181c23;
+    out property <color> surface-hover: #1f242d;
+    out property <color> raised: #262c37;
+    out property <color> raised-hover: #313947;
+    out property <color> picked: #1c2c4b;
+    out property <color> picked-hover: #223459;
+    out property <color> border: #252b35;
+    out property <color> border-strong: #3a4352;
+    out property <color> accent: #346fe6;
+    out property <color> accent-hover: #4a82f0;
+    out property <color> accent-text: #9cc3ff;
+    out property <color> text: #eceff4;
+    out property <color> muted: #aab3c0;
+    out property <color> faint: #828c9b;
+    out property <color> good: #4ade80;
+    out property <color> warn: #fbbf24;
+    out property <color> bad: #f87171;
+}
+
+export global Icons {
+    out property <image> plus: @image-url("icons/plus.svg");
+    out property <image> copy: @image-url("icons/copy.svg");
+    out property <image> edit: @image-url("icons/edit.svg");
+    out property <image> trash: @image-url("icons/trash.svg");
+    out property <image> download: @image-url("icons/download.svg");
+    out property <image> upload: @image-url("icons/upload.svg");
+    out property <image> save: @image-url("icons/save.svg");
+    out property <image> undo: @image-url("icons/undo.svg");
+    out property <image> redo: @image-url("icons/redo.svg");
+    out property <image> grip: @image-url("icons/grip.svg");
+    out property <image> top: @image-url("icons/top.svg");
+    out property <image> up: @image-url("icons/up.svg");
+    out property <image> down: @image-url("icons/down.svg");
+    out property <image> bottom: @image-url("icons/bottom.svg");
+    out property <image> folder: @image-url("icons/folder.svg");
+    out property <image> close: @image-url("icons/close.svg");
+    out property <image> search: @image-url("icons/search.svg");
+    out property <image> terminal: @image-url("icons/terminal.svg");
+    out property <image> bug: @image-url("icons/bug.svg");
+    out property <image> play: @image-url("icons/play.svg");
+    out property <image> retry: @image-url("icons/retry.svg");
+    out property <image> file: @image-url("icons/file.svg");
+    out property <image> check: @image-url("icons/check.svg");
+    out property <image> wrench: @image-url("icons/wrench.svg");
+    out property <image> package: @image-url("icons/package.svg");
+    out property <image> pause: @image-url("icons/pause.svg");
+    out property <image> back: @image-url("icons/back.svg");
+    out property <image> next: @image-url("icons/next.svg");
+    out property <image> user: @image-url("icons/user.svg");
+    out property <image> globe: @image-url("icons/globe.svg");
+    out property <image> alert: @image-url("icons/alert.svg");
+    out property <image> settings: @image-url("icons/settings.svg");
+    out property <image> layers: @image-url("icons/layers.svg");
+}
+
+// Set while a dialog is open, which a button's name would otherwise stay in front of
+export global Tips {
+    in-out property <bool> off;
+}
+
+export component Tip inherits Rectangle {
+    in property <string> text;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    border-radius: 6px;
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 9px;
+        padding-right: 9px;
+        Text { text: root.text; color: Theme.text; font-size: 12px; }
+    }
+}
+
+export enum ButtonKind { plain, ghost, primary, success, danger }
+
+export component PushButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <ButtonKind> kind: ButtonKind.ghost;
+    in property <bool> selected;
+    in property <color> selected-color: Theme.accent;
+    in property <bool> enabled: true;
+    in property <string> tip;
+    callback clicked;
+
+    property <color> ink: root.kind == ButtonKind.primary || root.kind == ButtonKind.success ? white
+        : root.selected ? (root.selected-color == Theme.accent ? Theme.text : root.selected-color.brighter(0.35))
+        : root.kind == ButtonKind.danger ? Theme.bad
+        : touch.has-hover ? Theme.text : Theme.muted;
+
+    height: 32px;
+    min-width: content.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: 7px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.kind == ButtonKind.primary ? (touch.has-hover ? Theme.accent-hover : Theme.accent)
+        : root.kind == ButtonKind.success ? (touch.has-hover ? #2ea043 : #238636)
+        : root.selected ? (root.selected-color == Theme.accent ? Theme.raised : root.selected-color.with-alpha(touch.has-hover ? 0.24 : 0.16))
+        : root.kind == ButtonKind.danger ? (touch.has-hover ? #ef444438 : #ef44441c)
+        : root.kind == ButtonKind.plain ? (touch.has-hover ? Theme.raised-hover : Theme.raised)
+        : touch.has-hover ? Theme.surface-hover : transparent;
+    animate background { duration: 90ms; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    content := HorizontalLayout {
+        alignment: center;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Image { source: root.icon; colorize: root.ink; width: 14px; height: 14px; }
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.tip != "" && !Tips.off: Rectangle {
+        Tooltip { Tip { text: root.tip; } }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+    in property <color> tint: Theme.muted;
+    in property <length> icon-size: 16px;
+    // Where the box with the name would be hidden, or in the way
+    in property <bool> silent;
+    callback clicked;
+
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+    opacity: root.enabled ? 1 : 0.28;
+    background: !touch.has-hover ? transparent : root.danger ? #ef444430 : Theme.raised-hover;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Image {
+        source: root.icon;
+        colorize: touch.has-hover ? (root.danger ? Theme.bad : Theme.text) : root.tint;
+        width: root.icon-size;
+        height: root.icon-size;
+    }
+    if !root.silent && !Tips.off: Rectangle { Tooltip { Tip { text: root.tip; } } }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint;
+    in property <color> text-color;
+
+    height: 20px;
+    width: label.preferred-width + 16px;
+    border-radius: 5px;
+    background: root.tint.with-alpha(0.2);
+
+    label := Text {
+        text: root.text;
+        color: root.text-color;
+        font-size: 11px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Where a mod came from: "steam", "loverslab", "local", or a website's name.
+export component SourceBadge inherits Badge {
+    in property <string> source;
+    text: root.source == "steam" ? "Steam Workshop" : root.source == "loverslab" ? "18+ Mod" : root.source == "local" ? "Local" : root.source;
+    tint: root.source == "steam" ? Theme.accent : root.source == "loverslab" ? #a855f7 : root.source == "local" ? #64748b : #14b8a6;
+    text-color: root.source == "steam" ? Theme.accent-text : root.source == "loverslab" ? #d8b4fe : root.source == "local" ? Theme.muted : #5eead4;
+}
+
+// A box to tick. Reports the wanted state; the owner decides whether it changes.
+export component Tick inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    in property <string> text;
+    callback toggled(bool);
+
+    height: 24px;
+    min-width: row.preferred-width;
+    horizontal-stretch: 0;
+    accessible-role: checkbox;
+    accessible-label: root.text != "" ? root.text : root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 5px;
+                border-width: root.checked ? 0px : 1.5px;
+                border-color: touch.has-hover ? Theme.accent-hover : #56627a;
+                background: root.checked ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : Theme.well;
+                if root.checked: Image { source: Icons.check; colorize: white; width: 12px; height: 12px; }
+            }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// One of a few choices side by side, inside a SegmentBox.
+export component Segment inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <bool> selected;
+    in property <string> tip;
+    callback clicked;
+    property <color> ink: root.selected || touch.has-hover ? Theme.text : Theme.muted;
+
+    height: 26px;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: root.selected ? Theme.raised-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 6px;
+        if root.has-icon: VerticalLayout { alignment: center; Image { source: root.icon; colorize: root.ink; width: 14px; height: 14px; } }
+        Text { text: root.text; color: root.ink; font-size: 12.5px; font-weight: 600; vertical-alignment: center; }
+    }
+    if root.tip != "" && !Tips.off: Rectangle { Tooltip { Tip { text: root.tip; } } }
+}
+
+export component SegmentBox inherits Rectangle {
+    height: 32px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        @children
+    }
+}
+
+// Choices that are known by their place in a list.
+export component Segments inherits SegmentBox {
+    in property <[string]> labels;
+    in property <int> current;
+    callback picked(int);
+    for label[i] in root.labels: Segment { text: label; selected: root.current == i; clicked => { root.picked(i); } }
+}
+
+export component Panel inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 10px;
+}
+
+// A mod's preview picture, or a plain stand-in.
+export component Thumb inherits Rectangle {
+    in property <image> source;
+    in property <bool> loaded;
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+    clip: true;
+    background: Theme.well;
+    if root.loaded: Image { source: root.source; width: 100%; height: 100%; image-fit: contain; }
+    if !root.loaded: Image { source: Icons.package; colorize: #4b566a; width: 20px; height: 20px; }
+}

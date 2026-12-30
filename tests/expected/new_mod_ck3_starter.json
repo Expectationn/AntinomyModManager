@@ -1,0 +1,18 @@
+{
+  "said": [
+    "Größe 'und' Macht",
+    "groesse_macht.mod",
+    "groesse_macht",
+    "groesse_macht\\localization\\english\\groesse_macht_l_english.yml"
+  ],
+  "written": {
+    "groesse_macht.mod": "version=\"1.0\"\ntags={\n\t\"Fixes\"\n\t\"Total Conversion\"\n}\nname=\"Größe 'und' Macht\"\npicture=\"thumbnail.png\"\nsupported_version=\"1.12.*\"\npath=\"mod/groesse_macht\"\n",
+    "groesse_macht/.pdx_loader.json": "{\r\n  \"signature\": \"pdx-mod-loader\",\r\n  \"schema\": 1,\r\n  \"source\": \"scaffolded\",\r\n  \"game\": \"ck3\",\r\n  \"title\": \"Größe 'und' Macht\",\r\n  \"version\": \"1.0\"\r\n}",
+    "groesse_macht/common/decisions": null,
+    "groesse_macht/common/on_action": null,
+    "groesse_macht/descriptor.mod": "version=\"1.0\"\ntags={\n\t\"Fixes\"\n\t\"Total Conversion\"\n}\nname=\"Größe 'und' Macht\"\npicture=\"thumbnail.png\"\nsupported_version=\"1.12.*\"\n",
+    "groesse_macht/events/groesse_macht_events.txt": "﻿namespace = groesse_macht\n\ngroesse_macht.0001 = {\n\ttype = character_event\n\ttitle = groesse_macht.0001.t\n\tdesc = groesse_macht.0001.desc\n\ttheme = default\n\tleft_portrait = root\n\n\toption = {\n\t\tname = groesse_macht.0001.a\n\t}\n}\n",
+    "groesse_macht/localization/english/groesse_macht_l_english.yml": "﻿l_english:\n # Localization for Größe 'und' Macht\n groesse_macht_title:0 \"Größe 'und' Macht\"\n groesse_macht_desc:0 \"Created with Antinomy Mod Manager\"\n groesse_macht.0001.t:0 \"Größe 'und' Macht\"\n groesse_macht.0001.desc:0 \"Your first event.\"\n groesse_macht.0001.a:0 \"Excellent.\"\n"
+  },
+  "deleted": []
+}
