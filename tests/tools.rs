@@ -462,7 +462,30 @@ fn packages_hold_the_same() {
             json!([checks, packed.map_or_else(|e| json!(e), |n| json!(n)), inside])
         })
         .collect();
-    assert_eq!(json!(ours), theirs);
+    #[cfg(not(windows))]
+    let (ours_cmp, theirs) = {
+        // On Windows NTFS (case-insensitive), `beta/Common` and `beta/common` merge into `beta/Common`;
+        // on case-sensitive Unix filesystems they remain separate directories with identical file contents.
+        let lower_entries = |rows: Value| -> Value {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .map(|row| {
+                    let entries: Map<String, Value> = row[2]
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .map(|(k, v)| (k.to_lowercase(), v.clone()))
+                        .collect();
+                    json!([row[0], row[1], entries])
+                })
+                .collect()
+        };
+        (lower_entries(json!(ours)), lower_entries(theirs))
+    };
+    #[cfg(windows)]
+    let ours_cmp = json!(ours);
+    assert_eq!(ours_cmp, theirs);
     for i in [0, 1, 3] {
         assert!(ours[i][2].as_object().unwrap().len() > 5);
     }
