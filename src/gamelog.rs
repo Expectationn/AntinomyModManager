@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use indexmap::IndexMap;
@@ -11,7 +11,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA1_ALG_HANDLE};
 
-use crate::pyjson::{dumps, Layout, with_suffix};
+use crate::pyjson::{dumps, unique_tmp, Layout};
 use crate::textfiles::lines;
 
 pub const FILES: [&str; 3] = ["error.log", "debug.log", "game.log"];
@@ -60,7 +60,11 @@ fn references(message: &str) -> Vec<Reference> {
     });
     let mut out: Vec<Reference> = Vec::new();
     for c in re.captures_iter(message) {
-        let r = Reference { file: c[1].replace('\\', "/"), line: c.get(2).map(|n| n.as_str().to_owned()) };
+        let file = c[1].replace('\\', "/");
+        if Path::new(&file).components().any(|p| matches!(p, Component::ParentDir | Component::Prefix(_))) {
+            continue;
+        }
+        let r = Reference { file, line: c.get(2).map(|n| n.as_str().to_owned()) };
         if !out.contains(&r) {
             out.push(r);
         }
@@ -137,7 +141,9 @@ pub fn mark_seen(app_data: &Path, game: &str, log: &str, ids: impl Iterator<Item
     let text = dumps(&json!(ids), Layout::Compact, true).replace("\",\"", "\", \"");
     let file = seen_file(app_data, game, log);
     fs::create_dir_all(file.parent().unwrap_or(app_data))?;
-    let tmp = with_suffix(&file, ".tmp");
+    let tmp = unique_tmp(&file);
     fs::write(&tmp, text)?;
-    fs::rename(tmp, file)
+    fs::rename(&tmp, file).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
 }

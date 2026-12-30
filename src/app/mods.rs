@@ -15,7 +15,10 @@ pub fn wire(app: &App) {
         with(|s, app| s.refresh_mods(app));
     });
     m.on_show_file(|i| {
-        with(|s, _| files::show_file(&s.library.mods()[i as usize].full_path));
+        with(|s, _| {
+            let Some(m) = s.library.mods().get(i as usize) else { return };
+            files::show_file(&m.full_path);
+        });
     });
     m.on_open_folder(|i| {
         with(|s, _| open_mod_folder(s.library.mods().get(i as usize)));

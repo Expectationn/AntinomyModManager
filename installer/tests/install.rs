@@ -98,6 +98,15 @@ fn a_failed_update_changes_nothing() {
     assert!(whole("one"));
     drop(busy);
 
+    // A read-only file produces ERROR_ACCESS_DENIED, not ERROR_SHARING_VIOLATION
+    let mut perms = fs::metadata(place.app()).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(place.app(), perms).unwrap();
+    assert!(!is_running(&place));
+    let mut perms = fs::metadata(place.app()).unwrap().permissions();
+    perms.set_readonly(false);
+    fs::set_permissions(place.app(), perms).unwrap();
+
     // The app itself is running
     let running = fs::OpenOptions::new().read(true).share_mode(1).open(place.app()).unwrap();
     assert!(install(&place, &payload("two", &FILES), false).unwrap_err().contains("is open"));

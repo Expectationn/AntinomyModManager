@@ -77,7 +77,14 @@ enum Purpose {
 
 /// Points at a local page in tests, and is then the only address used.
 fn test_category() -> Option<String> {
-    std::env::var("ANTINOMY_TRIAL_CATEGORY").ok()
+    #[cfg(any(test, feature = "headless"))]
+    {
+        std::env::var("ANTINOMY_TRIAL_CATEGORY").ok()
+    }
+    #[cfg(not(any(test, feature = "headless")))]
+    {
+        None
+    }
 }
 
 pub fn wire(app: &App) {

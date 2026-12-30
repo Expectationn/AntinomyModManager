@@ -208,6 +208,55 @@ fn misnamed_archives_work_and_bad_ones_change_nothing() {
 }
 
 #[test]
+fn bad_archive_does_not_fall_back_to_tar() {
+    let dir = temp("no_tar_fallback");
+    fill(&dir.join("src"), &[("m/descriptor.mod", b"name=\"M\"\n")]);
+    let archive = dir.join("corrupt.zip");
+    assert!(pack(&dir.join("src"), &archive));
+    // Corrupt the EOCD comment length so 7-Zip rejects it ("Unexpected end of archive")
+    // while Windows tar.exe would still extract it if unpack() fell back on 7-Zip errors.
+    let mut bytes = fs::read(&archive).unwrap();
+    *bytes.last_mut().unwrap() ^= 0xFF;
+    fs::write(&archive, bytes).unwrap();
+
+    fs::create_dir_all(mods(&dir)).unwrap();
+    let err = install::install(&archive, &mods(&dir), &app(&dir), &Map::new()).unwrap_err();
+    assert!(err.contains("Could not unpack"), "{err}");
+    assert_eq!(fs::read_dir(mods(&dir)).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(app(&dir).join("temp_extract")).unwrap().count(), 0);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn staged_safety_checks_reject_links_and_bombs() {
+    let dir = temp("staged_safety");
+    let (stage, outside) = (dir.join("stage"), dir.join("outside"));
+    write(outside.join("secret.txt"), b"secret");
+    write(stage.join("m/descriptor.mod"), b"name=\"M\"\n");
+    write(stage.join("m/a.txt"), b"0123456789");
+
+    assert_eq!(install::check_staged(&stage, 10, 100), Ok(()));
+    assert!(install::check_staged(&stage, 1, 100).unwrap_err().contains("more than 1 files"));
+    assert!(install::check_staged(&stage, 10, 5).unwrap_err().contains("more than 5 bytes"));
+
+    // NTFS directory junctions can be created without Administrator privileges.
+    let junction = stage.join("m").join("escape");
+    let status = Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&junction)
+        .arg(&outside)
+        .status()
+        .unwrap();
+    assert!(status.success(), "mklink /J failed");
+
+    let err = install::check_staged(&stage, 100, 10_000).unwrap_err();
+    assert!(err.contains("symbolic link or reparse point"), "{err}");
+    fs::remove_dir(&junction).unwrap();
+    assert!(outside.join("secret.txt").is_file());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn an_archive_cannot_write_outside_the_mod_folder() {
     let dir = temp("escape");
     let mut bad = zip::ZipWriter::new(fs::File::create(dir.join("bad.zip")).unwrap());

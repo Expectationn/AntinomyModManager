@@ -19,8 +19,35 @@ pub fn app_data_dir() -> PathBuf {
 
 /// Where the browser windows keep their sign-ins. Each site has a folder of its own.
 pub fn browser_dir(site: &str) -> PathBuf {
-    let data = std::env::var_os("ANTINOMY_TRIAL_DATA").map(PathBuf::from);
-    data.unwrap_or_else(|| app_data_dir().join("browser")).join(site)
+    #[cfg(any(test, feature = "headless"))]
+    if let Some(data) = std::env::var_os("ANTINOMY_TRIAL_DATA").map(PathBuf::from) {
+        return data.join(site);
+    }
+    app_data_dir().join("browser").join(site)
+}
+
+/// Finds a bundled license or notice file next to the executable, falling back to the current directory.
+pub fn find_notice(names: &[&str]) -> Option<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            roots.push(dir.to_path_buf());
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if !roots.iter().any(|r| r == &cwd) {
+            roots.push(cwd);
+        }
+    }
+    for root in roots {
+        for name in names {
+            let path = root.join(name);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 /// The sign-in windows are drawn by WebView2, which Windows 11 has and older PCs may lack.

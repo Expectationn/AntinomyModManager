@@ -2,7 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
-use std::path::Path;
+use std::path::{Component, Path};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use regex::{NoExpand, Regex};
@@ -13,6 +13,7 @@ use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 use crate::conflicts::folder_of;
+use crate::install::is_in;
 use crate::pyjson::{text_or_empty, with_suffix};
 use crate::scan::ModInfo;
 use crate::textfiles::{base_name, join_rel, read_any, walk};
@@ -170,6 +171,25 @@ fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
 
 /// Where a mod's files are, for opening one that a report names.
 pub fn file_in(m: &ModInfo, rel: &str) -> Option<std::path::PathBuf> {
-    let inside = join_rel(m.content_folder.as_ref()?, rel);
-    [inside, m.full_path.clone()].into_iter().find(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy() == base_name(rel)))
+    let normalized = rel.replace('\\', "/");
+    if Path::new(&normalized).components().any(|c| matches!(c, Component::Prefix(_))) {
+        return None;
+    }
+    let part = normalized.trim_start_matches('/');
+    if part.is_empty()
+        || Path::new(part)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_) | Component::RootDir))
+    {
+        return None;
+    }
+    let folder = m.content_folder.as_ref()?;
+    let inside = join_rel(folder, part);
+    if inside.is_file() && is_in(&inside, folder) && inside.file_name().is_some_and(|n| n.to_string_lossy() == base_name(part)) {
+        return Some(inside);
+    }
+    if !part.contains('/') && m.full_path.is_file() && m.full_path.file_name().is_some_and(|n| n.to_string_lossy() == part) {
+        return Some(m.full_path.clone());
+    }
+    None
 }

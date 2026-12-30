@@ -25,7 +25,7 @@ pub static SITES: [ModSite; 3] = [
         id: "paradox_mods",
         name: "Paradox Mods",
         about: "Open a mod and press Download. You may need to log in.",
-        to_download: "Log in if it asks you to. The download then starts by itself.",
+        to_download: "Log in if it asks you to, then press Download. The app does the rest.",
         one_file: true,
         pages: &[
             ("ck3", "https://mods.paradoxplaza.com/games/ck3"),
@@ -88,34 +88,11 @@ impl ModSite {
         parts.next().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).map(str::to_owned)
     }
 
-    /// Presses the site's own Download button once its page for a mod is ready. Only where nothing else has
-    /// to be read or waited for first: Nexus Mods lets people choose, and ModDB starts by itself.
-    pub fn press_download(&self, id: &str) -> Option<String> {
-        (self.id == "paradox_mods").then(|| format!("{PRESS_JS}({})", json!(id)))
-    }
-
     /// What to write in the folders of mods downloaded there.
     pub fn signature(&self, game: &str, page: &str) -> Map<String, Value> {
         Map::from_iter([("source", self.id), ("game", game), ("url", page)].map(|(k, v)| (k.to_owned(), json!(v))))
     }
 }
-
-/// Its page is drawn by scripts, so the button does nothing until they have taken it over.
-const PRESS_JS: &str = r##"(id => {
-    if (window.appPresses) return;
-    window.appPresses = true;
-    let tries = 0, seen = 0;
-    const timer = setInterval(() => {
-        if (++tries > 120) return clearInterval(timer);
-        if (location.pathname.split("/")[2] !== id) return;
-        const button = document.querySelector('[class*="Actions-styles__downloadIcon"]')?.closest("button");
-        if (!button || button.disabled || !Object.keys(button).some(k => k.startsWith("__react"))) return;
-        // It takes a moment longer until the page knows who is signed in
-        if (++seen < 4) return;
-        clearInterval(timer);
-        button.click();
-    }, 500);
-})"##;
 
 /// Whether a file could be an archive with a mod. Programs and documents are never downloaded.
 pub fn is_archive(name: &str) -> bool {

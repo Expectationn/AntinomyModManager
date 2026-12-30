@@ -8,7 +8,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 use antinomy::config::Config;
-use antinomy::updates::{check, clean, download, folder, version};
+use antinomy::updates::{check_trial, clean, download, folder, parse_release, version};
 use serde_json::json;
 
 use common::temp;
@@ -38,8 +38,7 @@ fn finds_downloads_and_checks_a_release() {
     const SHA256: &str = "bf35f10e89ec1288135f8e1f43480c8bbdcd826197bdc38b3bb3c910cf8b9b3d";
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let site = format!("http://{}", server.local_addr().unwrap());
-    // Only this test looks at it
-    std::env::set_var("ANTINOMY_TRIAL_UPDATES", format!("{site}/latest"));
+    let endpoint = format!("{site}/latest");
     let latest = Arc::new(Mutex::new((404, String::new())));
     let answers = latest.clone();
     std::thread::spawn(move || {
@@ -56,11 +55,11 @@ fn finds_downloads_and_checks_a_release() {
     };
     let (name, digest) = ("AntinomyModManager-Setup-1.10.0.exe", format!("sha256:{SHA256}"));
 
-    assert_eq!(check("1.0.0"), Ok(None)); // nothing published
+    assert_eq!(check_trial(&endpoint, "1.0.0"), Ok(None)); // nothing published
     publish("v1.10.0", name, SETUP.len(), &digest);
-    assert_eq!(check("1.10.0"), Ok(None));
-    assert_eq!(check("2.0.0"), Ok(None));
-    let release = check("1.9.0").unwrap().unwrap();
+    assert_eq!(check_trial(&endpoint, "1.10.0"), Ok(None));
+    assert_eq!(check_trial(&endpoint, "2.0.0"), Ok(None));
+    let release = check_trial(&endpoint, "1.9.0").unwrap().unwrap();
     assert_eq!((release.name().as_str(), release.page.as_str()), ("1.10.0", "https://github.com/x"));
 
     let dir = temp("update");
@@ -69,24 +68,99 @@ fn finds_downloads_and_checks_a_release() {
     let file = download(&release, &dir, &|_| true).unwrap().unwrap();
     assert!(file.ends_with(format!("updates/{name}")));
     assert_eq!(fs::read_to_string(&file).unwrap(), SETUP);
-    clean(&dir);
+    clean(&dir, "1.10.0");
     assert!(!folder(&dir).exists());
 
     // Another file than the published one, and one that goes on after its end
     for (size, digest) in [(SETUP.len(), format!("sha256:{}", "0".repeat(64))), (5, digest.clone())] {
         publish("v1.10.0", name, size, &digest);
-        let release = check("1.9.0").unwrap().unwrap();
+        let release = check_trial(&endpoint, "1.9.0").unwrap().unwrap();
         assert!(download(&release, &dir, &|_| true).unwrap_err().contains("damaged"));
         assert!(!folder(&dir).exists());
     }
 
     publish("v1.10.0", "source.zip", 5, &digest);
-    assert!(check("1.9.0").unwrap_err().contains("isn't there yet"));
+    assert!(check_trial(&endpoint, "1.9.0").unwrap_err().contains("isn't there yet"));
     publish("v1.10.0", name, SETUP.len(), "");
-    assert!(check("1.9.0").is_err());
+    assert!(check_trial(&endpoint, "1.9.0").is_err());
     publish("newest", name, SETUP.len(), &digest);
-    assert!(check("1.9.0").is_err());
+    assert!(check_trial(&endpoint, "1.9.0").is_err());
     *latest.lock().unwrap() = (403, String::new());
-    assert!(check("1.9.0").unwrap_err().contains("too many"));
+    assert!(check_trial(&endpoint, "1.9.0").unwrap_err().contains("too many"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn validates_github_release_urls() {
+    const FALLBACK: &str = "https://github.com/Expectationn/AntinomyModManager/releases/latest";
+    const GOOD_DOWNLOAD: &str =
+        "https://github.com/Expectationn/AntinomyModManager/releases/download/v1.10.0/AntinomyModManager-Setup-1.10.0.exe";
+    const GOOD_PAGE: &str = "https://github.com/Expectationn/AntinomyModManager/releases/tag/v1.10.0";
+    let digest = format!("sha256:{}", "a".repeat(64));
+    let payload = |download_url: &str, html_url: Option<&str>| {
+        let mut body = json!({
+            "tag_name": "v1.10.0",
+            "assets": [{
+                "name": "AntinomyModManager-Setup-1.10.0.exe",
+                "size": 1024,
+                "digest": digest,
+                "browser_download_url": download_url,
+            }]
+        });
+        if let Some(page) = html_url {
+            body["html_url"] = json!(page);
+        }
+        body.to_string()
+    };
+
+    let ok = parse_release(&payload(GOOD_DOWNLOAD, Some(GOOD_PAGE)), "1.9.0").unwrap().unwrap();
+    assert_eq!(ok.page, GOOD_PAGE);
+
+    for bad_download in [
+        "https://evil.example.com/AntinomyModManager-Setup-1.10.0.exe",
+        "http://github.com/Expectationn/AntinomyModManager/releases/download/v1.10.0/AntinomyModManager-Setup-1.10.0.exe",
+        "https://github.com/Other/AntinomyModManager/releases/download/v1.10.0/AntinomyModManager-Setup-1.10.0.exe",
+        "https://github.com/Expectationn/AntinomyModManager/releases/download-evil/v1.10.0/setup.exe",
+        "",
+    ] {
+        assert!(parse_release(&payload(bad_download, Some(GOOD_PAGE)), "1.9.0").is_err(), "{bad_download}");
+    }
+
+    for bad_page in [
+        None,
+        Some(""),
+        Some("https://evil.example.com/phish"),
+        Some("http://github.com/Expectationn/AntinomyModManager/releases/tag/v1.10.0"),
+        Some("https://github.com/Other/AntinomyModManager/releases/tag/v1.10.0"),
+        Some("file:///C:/Windows/System32/calc.exe"),
+    ] {
+        let release = parse_release(&payload(GOOD_DOWNLOAD, bad_page), "1.9.0").unwrap().unwrap();
+        assert_eq!(release.page, FALLBACK, "{bad_page:?}");
+    }
+}
+
+#[test]
+fn clean_removes_old_installers_and_keeps_newer() {
+    let dir = temp("update_clean");
+    let updates = folder(&dir);
+    fs::create_dir_all(&updates).unwrap();
+    let older = updates.join("AntinomyModManager-Setup-1.0.0.exe");
+    let current = updates.join("AntinomyModManager-Setup-1.0.1.exe");
+    let newer = updates.join("AntinomyModManager-Setup-1.0.2.exe");
+    let stale_tmp = updates.join("AntinomyModManager-Setup-1.0.1.exe.tmp");
+    for f in [&older, &current, &newer, &stale_tmp] {
+        fs::write(f, b"x").unwrap();
+    }
+
+    clean(&dir, "1.0.1");
+    assert!(!older.exists());
+    assert!(!current.exists());
+    assert!(!stale_tmp.exists());
+    assert!(newer.is_file());
+    assert!(updates.is_dir());
+
+    clean(&dir, "1.0.2");
+    assert!(!newer.exists());
+    assert!(!updates.exists());
     fs::remove_dir_all(dir).unwrap();
 }

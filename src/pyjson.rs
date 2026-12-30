@@ -3,6 +3,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Map, Value};
 
@@ -126,12 +127,20 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A unique temporary file name beside `path`, so concurrent writes never collide on `.tmp`.
+pub fn unique_tmp(path: &Path) -> PathBuf {
+    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    with_suffix(path, &format!(".{}.{n}.tmp", std::process::id()))
+}
+
 /// Replaces a text file in one step, with CRLF line ends.
 pub fn write_text(path: &Path, text: &str) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = with_suffix(path, ".tmp");
+    let tmp = unique_tmp(path);
     fs::write(&tmp, text.replace('\n', "\r\n"))?;
     fs::rename(&tmp, path).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
@@ -153,5 +162,18 @@ mod tests {
             dumps(&serde_json::json!({ "x": ["é"] }), Layout::Indent(2), false),
             "{\n  \"x\": [\n    \"é\"\n  ]\n}"
         );
+    }
+
+    #[test]
+    fn unique_tmp_names_differ_and_write_text_leaves_no_tmp() {
+        let dir = std::env::temp_dir().join(format!("antinomy_pyjson_tmp_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let file = dir.join("dlc_load.json");
+        assert_ne!(unique_tmp(&file), unique_tmp(&file));
+        write_text(&file, "a\nb").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"a\r\nb");
+        let entries: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(entries.len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -23,7 +23,14 @@ pub fn kind(file: &Path) -> Option<&'static str> {
 
 /// Unpacks `archive` into the existing empty folder `to`.
 pub fn unpack(archive: &Path, to: &Path) -> Result<(), String> {
-    let seven_zip = find_7zip().ok_or_else(|| "7-Zip was not found".to_owned()).and_then(|program| {
+    let format_err = |problem: String| {
+        if problem.to_lowercase().contains("password") {
+            "it is protected with a password".to_owned()
+        } else {
+            problem
+        }
+    };
+    if let Some(program) = find_7zip() {
         let mut command = Command::new(program);
         // A password that is never right: without one, 7-Zip would ask for it and wait
         command.args(["x", "-y", "-bso0", "-bsp0", "-p-"]);
@@ -32,19 +39,13 @@ pub fn unpack(archive: &Path, to: &Path) -> Result<(), String> {
             command.arg("-mcp=437");
         }
         command.arg(format!("-o{}", to.display())).arg("--").arg(archive);
-        run(command)
-    });
-    let Err(problem) = seven_zip else { return Ok(()) };
-    if problem.to_lowercase().contains("password") {
-        return Err("it is protected with a password".to_owned());
+        return run(command).map_err(format_err);
     }
 
-    let _ = fs::remove_dir_all(to);
-    fs::create_dir_all(to).map_err(|e| e.to_string())?;
     let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let mut tar = Command::new(Path::new(&windows).join("System32\\tar.exe"));
     tar.arg("-xf").arg(archive).arg("-C").arg(to);
-    run(tar).map_err(|_| problem)
+    run(tar).map_err(format_err)
 }
 
 fn run(mut command: Command) -> Result<(), String> {

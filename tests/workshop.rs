@@ -84,13 +84,10 @@ fn steams_answers_are_understood() {
         ("200 OK", r#"{"response":{"publishedfiledetails":[{"publishedfileid":"1","result":9}]}}"#),
         ("429 Too Many Requests", ""),
     ]);
-    // Nothing else in this file asks Steam for anything
-    unsafe { std::env::set_var("ANTINOMY_TRIAL_STEAM", &address) };
-    let d = steam::details("3000000001").unwrap().unwrap();
+    let d = steam::details_at(&format!("{address}/api"), "3000000001").unwrap().unwrap();
     assert_eq!((d.title.as_str(), d.app_id.as_str(), d.size, d.tags), ("T", "1158310", 2048, vec!["Fixes".to_owned()]));
-    assert_eq!(steam::details("1"), Ok(None));
-    assert!(steam::browse("1158310", 2, "trend", " a & b ").unwrap_err().contains("too many"));
-    unsafe { std::env::remove_var("ANTINOMY_TRIAL_STEAM") };
+    assert_eq!(steam::details_at(&format!("{address}/api"), "1"), Ok(None));
+    assert!(steam::browse_at(&format!("{address}/community"), "1158310", 2, "trend", " a & b ").unwrap_err().contains("too many"));
 
     let asked = server.join().unwrap();
     assert!(asked[0].to_lowercase().contains("user-agent: antinomymodmanager/"), "{}", asked[0]);

@@ -14,7 +14,7 @@ installed app also lists every Rust library, with the text of its license, and h
 - **Website:** https://www.7-zip.org/
 - **License:** GNU LGPL v2.1+ (with unRAR license restriction for RAR decompression code; some parts under BSD 3-Clause / public domain).
 - **License texts:** [licenses/7-Zip.txt](licenses/7-Zip.txt) and [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt)
-- **Source Code:** Available from https://www.7-zip.org/download.html (version 26.01, unmodified)
+- **Source Code:** Available from https://www.7-zip.org/download.html (version 26.01, unmodified). Under GNU LGPL v2.1 (§4/§6), a written offer is hereby made, valid for at least three years from distribution of this binary, to provide the exact corresponding source code for bundled 7-Zip 26.01 (`7z2601-src.7z`) upon request via https://github.com/Expectationn/AntinomyModManager for no more than the cost of physically performing source distribution.
 - **Notice:** The unRAR decompression code included in 7-Zip may not be used to reverse-engineer the RAR compression algorithm.
 
 ### WebView2 Loader

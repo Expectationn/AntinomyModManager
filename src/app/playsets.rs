@@ -352,7 +352,7 @@ impl State {
     }
 
     fn launch(&mut self, app: &App) {
-        self.flush();
+        self.flush_and_wait();
         let game = self.config.game();
         let paths = self.config.paths();
         let binary = normpath(&paths.binary);

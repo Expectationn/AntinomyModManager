@@ -10,8 +10,13 @@ use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDL
 
 use crate::steam;
 
+const AGENT: &str = concat!("AntinomyModManager/", env!("CARGO_PKG_VERSION"));
 const UNREACHABLE: &str = "GitHub could not be reached. Check your internet connection and try again.";
 const LARGEST_SETUP: u64 = 300 * 1024 * 1024;
+const GITHUB_API: &str = "https://api.github.com/repos/Expectationn/AntinomyModManager/releases/latest";
+const GITHUB_REPO: &str = "https://github.com/Expectationn/AntinomyModManager/";
+const GITHUB_DOWNLOAD: &str = "https://github.com/Expectationn/AntinomyModManager/releases/download/";
+const GITHUB_LATEST_PAGE: &str = "https://github.com/Expectationn/AntinomyModManager/releases/latest";
 
 pub type Version = [u64; 3];
 
@@ -23,6 +28,7 @@ pub struct Release {
     setup: String,
     size: u64,
     sha256: String,
+    https_only: bool,
 }
 
 impl Release {
@@ -42,17 +48,52 @@ pub fn version(text: &str) -> Option<Version> {
     parts.next().is_none().then_some(found)
 }
 
-/// Points at a made-up GitHub on this PC in tests.
-fn address() -> String {
-    std::env::var("ANTINOMY_TRIAL_UPDATES")
-        .unwrap_or_else(|_| "https://api.github.com/repos/Expectationn/AntinomyModManager/releases/latest".to_owned())
+fn agent(timeout: Duration, https_only: bool) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .tls_config(steam::tls())
+        .https_only(https_only)
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .user_agent(AGENT)
+        .build()
+        .into()
+}
+
+/// Points at a made-up GitHub on this PC in tests and headless builds.
+fn trial_address() -> Option<String> {
+    #[cfg(any(test, feature = "headless"))]
+    {
+        std::env::var("ANTINOMY_TRIAL_UPDATES").ok().filter(|s| !s.is_empty())
+    }
+    #[cfg(not(any(test, feature = "headless")))]
+    {
+        None
+    }
 }
 
 /// The newest release if it is newer than `current`.
 pub fn check(current: &str) -> Result<Option<Release>, String> {
-    let agent = steam::agent(Duration::from_secs(20));
-    let mut answer =
-        agent.get(address()).header("Accept", "application/vnd.github+json").call().map_err(|_| UNREACHABLE.to_owned())?;
+    match trial_address() {
+        Some(url) => check_at(&url, current, false),
+        None => check_at(GITHUB_API, current, true),
+    }
+}
+
+/// Checks a local loopback mock server in integration tests.
+#[doc(hidden)]
+pub fn check_trial(endpoint: &str, current: &str) -> Result<Option<Release>, String> {
+    if !endpoint.starts_with("http://127.0.0.1:") {
+        return Err(UNREACHABLE.to_owned());
+    }
+    check_at(endpoint, current, false)
+}
+
+fn check_at(endpoint: &str, current: &str, strict: bool) -> Result<Option<Release>, String> {
+    let mut answer = agent(Duration::from_secs(20), strict)
+        .get(endpoint)
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|_| UNREACHABLE.to_owned())?;
     match answer.status().as_u16() {
         200 => {}
         // Nothing is published yet
@@ -61,10 +102,15 @@ pub fn check(current: &str) -> Result<Option<Release>, String> {
         code => return Err(format!("GitHub answered with an error (HTTP {code}). Try again later.")),
     }
     let text = answer.body_mut().read_to_string().map_err(|_| UNREACHABLE.to_owned())?;
-    newer(&text, current)
+    newer(&text, current, strict)
 }
 
-fn newer(text: &str, current: &str) -> Result<Option<Release>, String> {
+/// Parses a GitHub release JSON response using strict GitHub URL validation.
+pub fn parse_release(text: &str, current: &str) -> Result<Option<Release>, String> {
+    newer(text, current, true)
+}
+
+fn newer(text: &str, current: &str, strict: bool) -> Result<Option<Release>, String> {
     let unclear = || "GitHub's answer could not be read. Try again later.".to_owned();
     let all: Value = serde_json::from_str(text).map_err(|_| unclear())?;
     let found = all["tag_name"].as_str().and_then(version).ok_or_else(unclear)?;
@@ -75,14 +121,28 @@ fn newer(text: &str, current: &str) -> Result<Option<Release>, String> {
     let file = format!("AntinomyModManager-Setup-{name}.exe");
     let asset = all["assets"].as_array().into_iter().flatten().find(|a| a["name"] == file.as_str());
     let asset = asset.ok_or_else(|| format!("Version {name} is out, but its setup program isn't there yet. Try again later."))?;
-    let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:"));
+    let setup = asset["browser_download_url"]
+        .as_str()
+        .filter(|u| !strict || u.starts_with(GITHUB_DOWNLOAD))
+        .ok_or_else(unclear)?
+        .to_owned();
+    let page = all["html_url"]
+        .as_str()
+        .filter(|u| if strict { u.starts_with(GITHUB_REPO) } else { !u.is_empty() })
+        .unwrap_or(GITHUB_LATEST_PAGE)
+        .to_owned();
+    let sha256 = asset["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()));
     Ok(Some(Release {
         version: found,
-        page: all["html_url"].as_str().unwrap_or_default().to_owned(),
-        setup: asset["browser_download_url"].as_str().ok_or_else(unclear)?.to_owned(),
+        page,
+        setup,
         size: asset["size"].as_u64().filter(|s| (1..=LARGEST_SETUP).contains(s)).ok_or_else(unclear)?,
         // Without it nobody could tell whether the download is whole
         sha256: sha256.ok_or_else(unclear)?.to_lowercase(),
+        https_only: strict,
     }))
 }
 
@@ -94,7 +154,10 @@ pub fn folder(app_data: &Path) -> PathBuf {
 /// Downloads the setup program and checks that it is the published one. `None` if `go_on`, which is told
 /// how far it is from 0 to 1, says to stop.
 pub fn download(release: &Release, app_data: &Path, go_on: &dyn Fn(f32) -> bool) -> Result<Option<PathBuf>, String> {
-    let mut answer = steam::agent(Duration::from_secs(3600)).get(&release.setup).call().map_err(|_| UNREACHABLE.to_owned())?;
+    let mut answer = agent(Duration::from_secs(3600), release.https_only)
+        .get(&release.setup)
+        .call()
+        .map_err(|_| UNREACHABLE.to_owned())?;
     if answer.status() != 200 {
         return Err(format!("GitHub answered with an error (HTTP {}). Try again later.", answer.status().as_u16()));
     }
@@ -125,13 +188,45 @@ fn sha256(data: &[u8]) -> Result<String, String> {
     Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Deletes setup programs that have run. The last one may still be closing.
-pub fn clean(app_data: &Path) {
+fn setup_version(file_name: &str) -> Option<Version> {
+    file_name.strip_prefix("AntinomyModManager-Setup-")?.strip_suffix(".exe").and_then(version)
+}
+
+/// Deletes setup programs for `current` or older (and stale `.tmp` files), preserving any newer
+/// downloaded setup so a concurrent download is never wiped. The last setup may still be closing.
+pub fn clean(app_data: &Path, current: &str) {
+    let Some(current) = version(current) else { return };
     let folder = folder(app_data);
     for _ in 0..20 {
-        if !folder.exists() || fs::remove_dir_all(&folder).is_ok() {
+        let Ok(entries) = fs::read_dir(&folder) else { return };
+        let mut pending = false;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let removable = entry.file_name().to_str().is_some_and(|n| {
+                setup_version(n).is_some_and(|v| v <= current) || n.ends_with(".tmp")
+            });
+            if removable && fs::remove_file(&path).is_err() && path.exists() {
+                pending = true;
+            }
+        }
+        let _ = fs::remove_dir(&folder);
+        if !pending {
             return;
         }
         std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn https_only_agent_rejects_plain_http() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+        let result = agent(Duration::from_secs(5), true).get(&format!("http://{addr}/latest")).call();
+        assert!(result.is_err());
     }
 }

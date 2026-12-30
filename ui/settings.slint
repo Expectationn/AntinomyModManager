@@ -24,7 +24,6 @@ export global Settings {
     in property <bool> adult-turning-on;
     in property <[GameTick]> games;
     in property <[SiteTick]> sites;
-    in property <bool> block-ads;
     in-out property <string> steam-user;
     in-out property <string> data;
     in-out property <string> binary;
@@ -41,7 +40,6 @@ export global Settings {
     callback turn-off-adult;
     callback show-game(string, bool);
     callback set-site(string, bool);
-    callback set-block-ads(bool);
     callback browse(PathKind);
     callback detect(PathKind);
     callback detect-all;
@@ -49,6 +47,8 @@ export global Settings {
     callback clear-cache;
     callback open-data-dir;
     callback open-crash-log;
+    callback open-license;
+    callback open-third-party-notices;
 }
 
 // New versions of the app
@@ -56,6 +56,7 @@ export global Updates {
     // The newer version, or nothing
     in property <string> version;
     in property <string> status;
+    in-out property <bool> status-error: false;
     in property <bool> checking;
     in property <bool> downloading;
     in property <int> percent;
@@ -108,13 +109,13 @@ component SiteLine inherits HorizontalLayout {
     in property <string> note;
     in property <bool> checked;
     callback toggled(bool);
-    alignment: start;
     spacing: 12px;
-    HorizontalLayout {
-        alignment: start;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
         Tick { text: root.text; checked: root.checked; toggled(on) => { root.toggled(on); } }
     }
-    Text { text: root.note; color: Theme.faint; font-size: 12px; vertical-alignment: center; }
+    Text { text: root.note; color: Theme.faint; font-size: 12px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; min-width: 0; }
 }
 
 export component SettingsPage inherits VerticalLayout {
@@ -154,8 +155,6 @@ export component SettingsPage inherits VerticalLayout {
                     spacing: 22px;
                     for site in Settings.sites: Tick { text: site.name; checked: site.on; toggled(on) => { Settings.set-site(site.id, on); } }
                 }
-                Rectangle { height: 1px; background: Theme.border; }
-                SiteLine { text: "Block ads"; checked: Settings.block-ads; note: "On Paradox Mods, Nexus Mods and ModDB. Ads help pay for these sites, and Nexus Mods slows downloads without them."; toggled(on) => { Settings.set-block-ads(on); } }
             }
 
             if Settings.has-adult-browser: Card {
@@ -216,7 +215,7 @@ export component SettingsPage inherits VerticalLayout {
                     spacing: 8px;
                     Text {
                         text: Updates.downloading ? Updates.status + " " + Updates.percent + "%" : Updates.status;
-                        color: Updates.version != "" ? Theme.accent-text : Theme.muted;
+                        color: Updates.status-error ? Theme.bad : (Updates.version != "" ? Theme.accent-text : Theme.muted);
                         font-size: 12px;
                         font-weight: 600;
                         vertical-alignment: center;
@@ -235,6 +234,15 @@ export component SettingsPage inherits VerticalLayout {
                     spacing: 8px;
                     PushButton { text: "Open Data Folder"; icon: Icons.folder; has-icon: true; kind: ButtonKind.plain; clicked => { Settings.open-data-dir(); } }
                     PushButton { text: "Open Crash Log"; icon: Icons.file; has-icon: true; kind: ButtonKind.plain; clicked => { Settings.open-crash-log(); } }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                Text { text: "Copyright © 2026 Expectationn · GNU GPL v3.0 · Provided as is, with no warranty."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                Text { text: "Not affiliated with Paradox Interactive, Valve, Nexus Mods, ModDB, LoversLab, or MEGA."; color: Theme.faint; font-size: 12px; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    PushButton { text: "License"; icon: Icons.file; has-icon: true; kind: ButtonKind.plain; clicked => { Settings.open-license(); } }
+                    PushButton { text: "Third-Party Notices"; icon: Icons.file; has-icon: true; kind: ButtonKind.plain; clicked => { Settings.open-third-party-notices(); } }
                 }
             }
         }

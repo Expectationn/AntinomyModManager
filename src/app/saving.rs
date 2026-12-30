@@ -28,8 +28,13 @@ struct Job {
     library: Arc<Library>,
 }
 
+enum Message {
+    Write(Job),
+    Sync(Sender<()>),
+}
+
 pub struct Saver {
-    jobs: Option<Sender<Job>>,
+    jobs: Option<Sender<Message>>,
     worker: Option<JoinHandle<()>>,
     timer: Timer,
     /// The playset with unsaved edits.
@@ -40,18 +45,34 @@ pub struct Saver {
 
 impl Saver {
     pub fn start(app: Weak<App>, enabled: bool) -> Self {
-        let (jobs, queue) = mpsc::channel::<Job>();
+        let (jobs, queue) = mpsc::channel::<Message>();
         let worker = std::thread::spawn(move || {
-            for job in queue {
-                let result = write(&job);
-                let _ = app.upgrade_in_event_loop(move |app| {
-                    let p = app.global::<ui::Playsets>();
-                    p.set_save_error(result.is_err());
-                    p.set_save_text(result.map_or_else(|e| e, |()| format!("Auto-saved at {}", clock())).into());
-                });
+            for msg in queue {
+                match msg {
+                    Message::Write(job) => {
+                        let result = write(&job);
+                        let _ = app.upgrade_in_event_loop(move |app| {
+                            let p = app.global::<ui::Playsets>();
+                            p.set_save_error(result.is_err());
+                            p.set_save_text(result.map_or_else(|e| e, |()| format!("Auto-saved at {}", clock())).into());
+                        });
+                    }
+                    Message::Sync(done) => {
+                        let _ = done.send(());
+                    }
+                }
             }
         });
         Self { jobs: Some(jobs), worker: Some(worker), timer: Timer::default(), changed: None, enabled }
+    }
+
+    /// Waits until every save already queued has finished on disk.
+    pub fn drain(&self) {
+        let Some(jobs) = &self.jobs else { return };
+        let (done, wait) = mpsc::channel();
+        if jobs.send(Message::Sync(done)).is_ok() {
+            let _ = wait.recv();
+        }
     }
 
     /// Waits until everything asked for is on disk.
@@ -109,7 +130,13 @@ impl State {
             library: self.library.clone(),
         };
         if let Some(jobs) = &self.saver.jobs {
-            let _ = jobs.send(job);
+            let _ = jobs.send(Message::Write(job));
         }
+    }
+
+    /// Hands any unsaved edits to the writer and waits until all queued saves are on disk.
+    pub fn flush_and_wait(&mut self) {
+        self.flush();
+        self.saver.drain();
     }
 }

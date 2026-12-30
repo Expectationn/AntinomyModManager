@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use antinomy_setup::{uninstall, Place, APP, NAME};
+use windows::core::{HSTRING, PCWSTR};
+use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -30,8 +32,13 @@ fn main() -> ExitCode {
         let started = std::fs::copy(&program, &copy)
             .and_then(|_| Command::new(&copy).arg("--from").arg(folder).args(quiet.then_some("--quiet")).current_dir(std::env::temp_dir()).spawn());
         return match started {
-            Ok(_) => ExitCode::SUCCESS,
+            Ok(_) => {
+                // Best-effort cleanup of the temporary copy on next reboot (requires elevation on Windows).
+                let _ = unsafe { MoveFileExW(&HSTRING::from(copy.as_path()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
+                ExitCode::SUCCESS
+            }
             Err(e) => {
+                let _ = std::fs::remove_file(&copy);
                 if !quiet {
                     dialogs::failed("The App Was Not Removed", &e.to_string());
                 }

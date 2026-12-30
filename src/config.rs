@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use crate::ads::BLOCK_ADS;
 use crate::games::{self, Game, GAMES};
 use crate::paths::join;
 use crate::pyjson::{self, dumps, text_or_empty, truthy, Layout};
@@ -160,10 +159,9 @@ impl Config {
         self.save();
     }
 
-    /// Whether a mod website is on. They are until the person turns them off. Blocking ads, which is kept
-    /// with them, is off until the person turns it on: ads help pay for the sites.
+    /// Whether a mod website is on. They are until the person turns them off.
     pub fn site_on(&self, id: &str) -> bool {
-        self.data.get("mod_sites").and_then(|s| s.get(id)).map_or(id != BLOCK_ADS, truthy)
+        self.data.get("mod_sites").and_then(|s| s.get(id)).is_none_or(truthy)
     }
 
     pub fn set_site(&mut self, id: &str, on: bool) {

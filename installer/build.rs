@@ -50,7 +50,7 @@ fn main() {
         .set_icon("../ui/icons/app.ico")
         .set_manifest(MANIFEST)
         .set("ProductName", "Antinomy Mod Manager")
-        .set("FileDescription", "Antinomy Mod Manager Setup")
+        .set("FileDescription", "Antinomy Mod Manager Installer")
         .set("LegalCopyright", "Copyright © 2026 Expectationn. GPL-3.0")
         .compile()
         .expect("the program's icon could not be added");

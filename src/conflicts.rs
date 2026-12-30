@@ -3,15 +3,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use indexmap::IndexMap;
 use serde_json::{json, Map};
 
-use crate::creator::{slugify, thumbnail};
+use crate::creator::{self, slugify, thumbnail};
 use crate::diff;
+use crate::install::is_in;
 use crate::paths::normpath;
+use crate::pyjson::{dumps, Layout};
 use crate::scan::{encode_cp1252, setting, ModInfo};
 use crate::signature;
 use crate::textfiles::{base_name, hidden, join_rel, lines, read_any, read_lines, same_contents, walk, with_bom, Found};
@@ -435,6 +437,45 @@ fn merge(versions: &[Version], original: &Path, game: &str) -> Option<Vec<u8>> {
     Some(text.into_bytes())
 }
 
+/// Removes conflict files left over from an earlier compatch run, staying strictly inside `folder`.
+fn clean_stale_compatch(folder: &Path, mod_dir: &Path, keep: &HashSet<String>) -> std::io::Result<()> {
+    const KEEP_ROOT: [&str; 3] = ["descriptor.mod", "thumbnail.png", ".pdx_loader.json"];
+    if !folder.is_dir() || !is_in(folder, mod_dir) {
+        return Ok(());
+    }
+    for f in walk(folder, &hidden) {
+        let rel = f.rel.to_lowercase();
+        if keep.contains(&rel) || KEEP_ROOT.contains(&rel.as_str()) {
+            continue;
+        }
+        let is_link = fs::symlink_metadata(&f.path).is_ok_and(|m| m.file_type().is_symlink());
+        if !is_link && is_in(&f.path, folder) {
+            fs::remove_file(&f.path)?;
+        }
+    }
+    prune_empty_dirs(folder, folder);
+    Ok(())
+}
+
+fn prune_empty_dirs(dir: &Path, root: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_symlink() || !kind.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if hidden(&name) {
+            continue;
+        }
+        let path = entry.path();
+        if is_in(&path, root) {
+            prune_empty_dirs(&path, root);
+            let _ = fs::remove_dir(&path);
+        }
+    }
+}
+
 /// Writes `mod/<playset>_compatch` with every file the mods disagree on. Where the game's original
 /// shows that they changed different places, the changes are merged; other files are the winner's.
 ///
@@ -463,6 +504,9 @@ pub fn make_compatch(
     }
 
     let failed = |e: std::io::Error| format!("The compatch could not be written: {e}");
+    let keep: HashSet<String> = wanted.iter().map(|(rel, _)| rel.to_lowercase()).collect();
+    clean_stale_compatch(&folder, mod_dir, &keep).map_err(failed)?;
+
     let (mut merged, mut by_hand) = (Vec::new(), Vec::new());
     fs::create_dir_all(&folder).map_err(failed)?;
     for (rel, versions) in wanted {
@@ -486,6 +530,23 @@ pub fn make_compatch(
     );
     let outer = format!("{inner}path=\"mod/{slug}\"\n");
     fs::write(folder.join("descriptor.mod"), inner.replace('\n', "\r\n")).map_err(failed)?;
+    if let Some(game_id) = creator::layout(game).metadata {
+        let about = json!({
+            "name": name,
+            "id": format!("antinomy.{slug}"),
+            "version": "1.0.0",
+            "supported_game_version": "1.*.*",
+            "short_description": "",
+            "tags": ["Fixes", "Utilities"],
+            "relationships": [],
+            "game_custom_data": {"multiplayer_synchronized": true},
+            "game_id": game_id,
+            "picture": "thumbnail.png",
+        });
+        let meta = folder.join(".metadata").join("metadata.json");
+        fs::create_dir_all(meta.parent().unwrap_or(&folder)).map_err(failed)?;
+        fs::write(meta, dumps(&about, Layout::Indent(2), true)).map_err(failed)?;
+    }
     fs::write(mod_dir.join(&mod_file), outer.replace('\n', "\r\n")).map_err(failed)?;
     thumbnail(&folder.join("thumbnail.png"), &name, "Compatch Skeleton");
     signature::write(
@@ -516,11 +577,23 @@ impl Owners {
     /// The enabled mod whose copy of `rel` the game reads, and that file.
     pub fn find(&mut self, rel: &str) -> Option<(&ModInfo, PathBuf)> {
         if !self.known.contains_key(rel) {
-            let part = rel.trim_start_matches('/');
-            let found = self.enabled.iter().enumerate().rev().find_map(|(i, m)| {
-                let file = join_rel(m.content_folder.as_ref()?, part);
-                file.is_file().then_some((i, file))
-            });
+            let normalized = rel.replace('\\', "/");
+            let has_prefix = Path::new(&normalized).components().any(|c| matches!(c, Component::Prefix(_)));
+            let part = normalized.trim_start_matches('/');
+            let safe = !has_prefix
+                && !part.is_empty()
+                && !Path::new(part)
+                    .components()
+                    .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_) | Component::RootDir));
+            let found = if safe {
+                self.enabled.iter().enumerate().rev().find_map(|(i, m)| {
+                    let folder = m.content_folder.as_ref()?;
+                    let file = join_rel(folder, part);
+                    (file.is_file() && is_in(&file, folder)).then_some((i, file))
+                })
+            } else {
+                None
+            };
             self.known.insert(rel.to_owned(), found);
         }
         self.known[rel].as_ref().map(|(i, file)| (&self.enabled[*i], file.clone()))

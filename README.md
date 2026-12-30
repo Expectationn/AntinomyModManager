@@ -34,12 +34,10 @@ Antinomy Mod Manager is an independent, fan-made utility and is **not affiliated
 
 5. **Mod Websites**
    - **Paradox Mods**, **Nexus Mods** and **ModDB** each have a tab with a list of their mods, and a page for each mod with its pictures, description and files. Cards show what is installed, and on Paradox Mods and Nexus Mods what has an update.
-   - **Download** opens the site at the right page, inside the app. You log in there the first time; Paradox Mods and ModDB then start by themselves, and on Nexus Mods you press **Slow download**. The app installs the mod and goes back to the list.
+   - **Download** opens the site at the right page, inside the app. You log in there the first time; press **Download** on Paradox Mods or **Slow download** on Nexus Mods (ModDB starts by itself). The app installs the mod and goes back to the list.
    - Paradox Mods and Nexus Mods can be searched and sorted in the app. ModDB only gives apps its newest files, so searching there opens its website.
    - Adult mods on Nexus Mods are left out of the list. **Go to Website** shows everything a site has.
    - Choose in Settings which tabs the top bar has, including the Steam Workshop.
-   - **Block ads** in Settings hides the ads on these sites. It is off until you turn it on: ads help pay for the sites, and
-     Nexus Mods says downloads are slower without them.
 
 6. **Steam Workshop & Archive Integration**
    - Scans local Steam Workshop subscriptions, generates `ugc_<id>.mod` descriptors, and supports SteamCMD / online Workshop browsing. **Subscribe** opens the mod in Steam, where you subscribe and unsubscribe.
@@ -87,6 +85,12 @@ You need [Rust](https://rustup.rs/) and the Visual Studio build tools for C++.
 ```powershell
 cargo run --release              # runs the app
 .\build_installer.ps1            # builds dist\AntinomyModManager-Setup-<version>.exe
+```
+
+If PowerShell blocks local scripts under the default execution policy, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ```
 
 Tests, and how the code is laid out, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

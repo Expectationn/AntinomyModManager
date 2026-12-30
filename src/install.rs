@@ -49,6 +49,54 @@ impl Drop for Stage {
     }
 }
 
+/// Generous caps on what one archive may unpack, large enough for huge total conversions while
+/// stopping zip bombs before they fill the drive or hang scanning.
+const MAX_EXTRACTED_FILES: usize = 100_000;
+const MAX_EXTRACTED_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+
+/// Walks an unpacked staging folder before moving anything into `mod_dir`: rejects symlinks and
+/// reparse points (such as NTFS junctions), and enforces file-count and total-byte safety caps.
+pub fn check_staged(root: &Path, max_files: usize, max_bytes: u64) -> Result<(), String> {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    const GIB: u64 = 1024 * 1024 * 1024;
+
+    let mut files: usize = 0;
+    let mut bytes: u64 = 0;
+    let mut todo = vec![root.to_path_buf()];
+    while let Some(folder) = todo.pop() {
+        let entries = fs::read_dir(&folder).map_err(|e| format!("could not inspect extracted files: {e}"))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("could not inspect extracted files: {e}"))?;
+            let path = entry.path();
+            let entry_type = entry.file_type().map_err(|e| format!("could not inspect extracted files: {e}"))?;
+            let meta = fs::symlink_metadata(&path).map_err(|e| format!("could not inspect extracted files: {e}"))?;
+            if entry_type.is_symlink() || meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                let rel = path.strip_prefix(root).unwrap_or(&path).display();
+                return Err(format!("it contains a symbolic link or reparse point ({rel})"));
+            }
+            if meta.is_dir() {
+                todo.push(path);
+            } else {
+                files += 1;
+                if files > max_files {
+                    return Err(format!("it unpacks to more than {max_files} files"));
+                }
+                bytes = bytes.saturating_add(meta.len());
+                if bytes > max_bytes {
+                    let limit = if max_bytes >= GIB {
+                        format!("{} GiB", max_bytes / GIB)
+                    } else {
+                        format!("{max_bytes} bytes")
+                    };
+                    return Err(format!("it unpacks to more than {limit}"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Installs every mod in an archive, replacing older copies with the same name. `origin` is
 /// kept in each mod's folder, so the apps can tell later where it came from.
 pub fn install(archive: &Path, mod_dir: &Path, app_data: &Path, origin: &Map<String, Value>) -> Result<Vec<Installed>, String> {
@@ -63,6 +111,8 @@ pub fn install(archive: &Path, mod_dir: &Path, app_data: &Path, origin: &Map<Str
 
     let stage = Stage::new(app_data).map_err(|e| format!("Could not create a temporary folder: {e}"))?;
     archive::unpack(archive, &stage.0).map_err(|e| format!("Could not unpack '{archive_name}': {e}"))?;
+    check_staged(&stage.0, MAX_EXTRACTED_FILES, MAX_EXTRACTED_BYTES)
+        .map_err(|e| format!("Refused to install '{archive_name}': {e}"))?;
     let roots = find_mods(&stage.0);
     if roots.is_empty() {
         return Err(format!(
@@ -221,7 +271,11 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            return Err(io::Error::other("refused to copy symbolic link"));
+        }
+        if kind.is_dir() {
             copy_folder(&entry.path(), &target)?;
         } else {
             fs::copy(entry.path(), target)?;

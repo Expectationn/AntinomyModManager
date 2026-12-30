@@ -1,4 +1,3 @@
-pub mod ads;
 pub mod archive;
 pub mod bbcode;
 pub mod browser;

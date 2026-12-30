@@ -19,11 +19,17 @@ const UNREACHABLE: &str = "Steam could not be reached. Check your internet conne
 const LARGEST_ANSWER: u64 = 30 * 1024 * 1024;
 
 /// Points at a made-up Steam on this PC in tests.
+#[cfg(any(test, feature = "headless"))]
 fn site(test_path: &str, real: &str) -> String {
     match std::env::var("ANTINOMY_TRIAL_STEAM") {
         Ok(test) => format!("{test}/{test_path}"),
         Err(_) => real.to_owned(),
     }
+}
+
+#[cfg(not(any(test, feature = "headless")))]
+fn site(_test_path: &str, real: &str) -> String {
+    real.to_owned()
 }
 
 pub fn community() -> String {
@@ -112,6 +118,11 @@ pub struct Page {
 
 /// One page of the Workshop's list. `sort` is Steam's name for the order, such as `trend`.
 pub fn browse(app_id: &str, page: u64, sort: &str, search: &str) -> Result<Page, String> {
+    browse_at(&community(), app_id, page, sort, search)
+}
+
+#[doc(hidden)]
+pub fn browse_at(base: &str, app_id: &str, page: u64, sort: &str, search: &str) -> Result<Page, String> {
     let page = page.to_string();
     let query = [("appid", app_id), ("section", "readytouseitems"), ("browsesort", sort), ("p", &page)];
     let mut address = url::form_urlencoded::Serializer::new(String::new());
@@ -119,7 +130,7 @@ pub fn browse(app_id: &str, page: u64, sort: &str, search: &str) -> Result<Page,
     if !search.trim().is_empty() {
         address.append_pair("searchtext", search.trim());
     }
-    let html = get(&format!("{}/workshop/browse/?{}", community(), address.finish()), 20)?;
+    let html = get(&format!("{base}/workshop/browse/?{}", address.finish()), 20)?;
     parse_browse(&html).ok_or_else(|| "Steam's page could not be read. Steam may have changed it.".to_owned())
 }
 
@@ -187,7 +198,12 @@ pub struct Details {
 
 /// `None` if Steam has no such item, or only shows it to some people.
 pub fn details(id: &str) -> Result<Option<Details>, String> {
-    let address = format!("{}/ISteamRemoteStorage/GetPublishedFileDetails/v1/", site("api", "https://api.steampowered.com"));
+    details_at(&site("api", "https://api.steampowered.com"), id)
+}
+
+#[doc(hidden)]
+pub fn details_at(base: &str, id: &str) -> Result<Option<Details>, String> {
+    let address = format!("{base}/ISteamRemoteStorage/GetPublishedFileDetails/v1/");
     let answer = agent(Duration::from_secs(12)).post(address).send_form([("itemcount", "1"), ("publishedfileids[0]", id)]);
     let answer = answer.map_err(|_| UNREACHABLE.to_owned())?;
     if answer.status() != 200 {

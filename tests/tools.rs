@@ -177,6 +177,50 @@ fn a_compatch_can_be_made_again() {
     fs::remove_dir_all(side).unwrap();
 }
 
+#[test]
+fn compatch_writes_metadata_for_vic3_and_eu5_and_cleans_stale_files() {
+    for (game, expected_id) in [("vic3", "victoria3"), ("eu5", "eu5")] {
+        let side = temp(&format!("tools_patch_{game}"));
+        let put = |path: &str, bytes: &[u8]| write(side.join(path), bytes);
+        for n in ["one", "two"] {
+            put(&format!("mod/{n}.mod"), format!("name=\"{n}\"\npath=\"mod/{n}\"\n").as_bytes());
+        }
+        put("mod/one/common/a.txt", b"a = 1\n");
+        put("mod/two/common/a.txt", b"a = 2\n");
+        put("mod/one/events/old.txt", b"e = 1\n");
+        put("mod/two/events/old.txt", b"e = 2\n");
+
+        let mod_dir = side.join("mod");
+        let enabled = ["one", "two"].map(|n| parse_mod_file(&mod_dir.join(format!("{n}.mod"))).unwrap());
+        let found = conflicts::scan_files(&enabled);
+        let made = conflicts::make_compatch("My Run", &found, &mod_dir, game, None).unwrap();
+
+        let meta_path = made.folder.join(".metadata/metadata.json");
+        assert!(meta_path.is_file(), "{game}: missing .metadata/metadata.json");
+        let meta: Value = serde_json::from_str(&fs::read_to_string(&meta_path).unwrap()).unwrap();
+        assert_eq!(meta["game_id"], expected_id);
+        assert_eq!(meta["name"], "My Run Compatch");
+        assert_eq!(meta["id"], "antinomy.my_run_compatch");
+        assert_eq!(meta["picture"], "thumbnail.png");
+        assert!(made.folder.join("common/a.txt").is_file());
+        assert!(made.folder.join("events/old.txt").is_file());
+
+        // Resolve events/old.txt and regenerate with the existing compatch enabled: stale file and empty folder must be cleaned.
+        put("mod/two/events/old.txt", b"e = 1\n");
+        let mut with_compatch = enabled.to_vec();
+        with_compatch.push(parse_mod_file(&mod_dir.join(&made.mod_file)).unwrap());
+        let after = conflicts::scan_files(&with_compatch);
+        let again = conflicts::make_compatch("My Run", &after, &mod_dir, game, None).unwrap();
+        assert_eq!(again.by_hand, vec!["common/a.txt".to_owned()]);
+        assert!(!made.folder.join("events/old.txt").exists(), "stale conflict file was not cleaned");
+        assert!(!made.folder.join("events").exists(), "empty stale directory was not pruned");
+        assert!(made.folder.join("common/a.txt").is_file());
+        assert!(meta_path.is_file());
+        assert!(made.folder.join("descriptor.mod").is_file());
+        fs::remove_dir_all(side).unwrap();
+    }
+}
+
 /// EU4 reads its scripts as Windows-1252. The first version wrote the merged ones as UTF-8.
 #[test]
 fn a_compatch_keeps_the_encoding_of_eu4() {
@@ -431,6 +475,40 @@ fn logs_read_the_same() {
         assert!(gamelog::seen(&ours_dir, "hoi4", &log).is_none());
     }
     assert_same_files(&ours_dir.join(".cache"), &theirs_dir.join(".cache"));
+    fs::remove_dir_all(side).unwrap();
+}
+
+#[test]
+fn log_refs_and_file_lookups_reject_path_traversal() {
+    let side = temp("tools_traversal");
+    make_mods(&side);
+    write(side.join("secret.txt"), b"top secret");
+    write(side.join("mod/secret.txt"), b"mod root secret");
+    write(
+        side.join("traversal.log"),
+        b"[12:00:00] Error in ../../secret.txt:5 and ../secret.txt and events/../../secret.txt and ..\\..\\secret.txt and events/e.txt:1\n",
+    );
+
+    let entries = gamelog::read(&side.join("traversal.log")).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].refs,
+        vec![gamelog::Reference { file: "events/e.txt".to_owned(), line: Some("1".to_owned()) }]
+    );
+
+    let enabled = mods(&side);
+    let mut owners = conflicts::Owners::new(enabled.clone());
+    for bad in ["../../secret.txt", "../secret.txt", "events/../../secret.txt", "..\\..\\secret.txt"] {
+        assert!(owners.find(bad).is_none(), "Owners::find should reject {bad}");
+    }
+    assert!(owners.find("events/e.txt").is_some());
+
+    let alpha = &enabled[0];
+    for bad in ["../../secret.txt", "../secret.txt", "../alpha.mod", "..\\..\\secret.txt"] {
+        assert!(release::file_in(alpha, bad).is_none(), "release::file_in should reject {bad}");
+    }
+    assert!(release::file_in(alpha, "events/e.txt").is_some());
+    assert!(release::file_in(alpha, "alpha.mod").is_some());
     fs::remove_dir_all(side).unwrap();
 }
 

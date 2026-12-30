@@ -66,17 +66,23 @@ impl State {
     /// What to do about updates when the app opens.
     pub fn start_updates(&mut self, app: &App) {
         let app_data = self.app_data.clone();
-        std::thread::spawn(move || updates::clean(&app_data));
+        std::thread::spawn(move || updates::clean(&app_data, CURRENT));
         let automatic = self.config.check_updates();
         app.global::<ui::Updates>().set_automatic(automatic);
         // Tests without a window only ask a made-up GitHub
-        if automatic && (!cfg!(feature = "headless") || std::env::var_os("ANTINOMY_TRIAL_UPDATES").is_some()) {
+        #[cfg(feature = "headless")]
+        let should_check = automatic && std::env::var_os("ANTINOMY_TRIAL_UPDATES").is_some();
+        #[cfg(not(feature = "headless"))]
+        let should_check = automatic;
+        if should_check {
             self.check_for_update(app);
         }
     }
 
-    fn update_status(&self, app: &App, text: &str) {
-        app.global::<ui::Updates>().set_status(text.into());
+    fn update_status(&self, app: &App, text: &str, error: bool) {
+        let u = app.global::<ui::Updates>();
+        u.set_status(text.into());
+        u.set_status_error(error);
     }
 
     fn check_for_update(&mut self, app: &App) {
@@ -85,7 +91,7 @@ impl State {
         }
         self.updates.checking = true;
         app.global::<ui::Updates>().set_checking(true);
-        self.update_status(app, "Checking…");
+        self.update_status(app, "Checking…", false);
         in_background(
             || updates::check(CURRENT),
             |s, app, result| {
@@ -98,9 +104,9 @@ impl State {
                         s.updates.found = found;
                         let text = if version.is_empty() { "You have the newest version.".to_owned() } else { format!("Version {version} is available.") };
                         g.set_version(version.into());
-                        s.update_status(app, &text);
+                        s.update_status(app, &text, false);
                     }
-                    Err(e) => s.update_status(app, &e),
+                    Err(e) => s.update_status(app, &e, true),
                 }
             },
         );
@@ -132,7 +138,7 @@ impl State {
     fn too_busy_to_update(&mut self, app: &App) -> bool {
         let busy = self.job.running || self.downloads.unfinished();
         if busy {
-            self.update_status(app, "Waiting for your downloads.");
+            self.update_status(app, "Waiting for your downloads.", false);
             self.message(app, "Not Updated Yet", "Wait until your downloads are installed, or cancel them, then try again.", true);
         }
         busy
@@ -148,7 +154,7 @@ impl State {
         let g = app.global::<ui::Updates>();
         g.set_percent(0);
         g.set_downloading(true);
-        self.update_status(app, &format!("Downloading version {}…", release.name()));
+        self.update_status(app, &format!("Downloading version {}…", release.name()), false);
         let app_data = self.app_data.clone();
         in_background(
             move || {
@@ -168,7 +174,7 @@ impl State {
                 app.global::<ui::Updates>().set_downloading(false);
                 match result {
                     Ok(Some(setup)) => s.hand_over(app, &setup),
-                    Ok(None) => s.update_status(app, "The update was cancelled."),
+                    Ok(None) => s.update_status(app, "The update was cancelled.", false),
                     Err(e) => s.update_failed(app, &e),
                 }
             },
@@ -189,7 +195,7 @@ impl State {
     }
 
     fn update_failed(&mut self, app: &App, problem: &str) {
-        self.update_status(app, "The update failed.");
+        self.update_status(app, "The update failed.", true);
         self.message(app, "The App Was Not Updated", problem, true);
     }
 }

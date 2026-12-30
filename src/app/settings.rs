@@ -3,7 +3,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use antinomy::ads::BLOCK_ADS;
 use antinomy::config::GamePaths;
 use antinomy::games::{detect_binary, detect_data_folder, detect_workshop};
 use antinomy::paths::normpath;
@@ -63,6 +62,24 @@ pub fn wire(app: &App) {
             }
         });
     });
+    g.on_open_license(|| {
+        with(|s, app| {
+            if let Some(file) = files::find_notice(&["LICENSE.txt", "LICENSE"]) {
+                files::open_file(&file);
+            } else {
+                s.message(app, "License File Not Found", "Could not find LICENSE.txt next to the application.", false);
+            }
+        });
+    });
+    g.on_open_third_party_notices(|| {
+        with(|s, app| {
+            if let Some(file) = files::find_notice(&["THIRD_PARTY_LICENSES.md"]) {
+                files::open_file(&file);
+            } else {
+                s.message(app, "Notices File Not Found", "Could not find THIRD_PARTY_LICENSES.md next to the application.", false);
+            }
+        });
+    });
 }
 
 fn browse(kind: PathKind) {
@@ -116,7 +133,6 @@ impl State {
         g.set_adult_browser(self.config.adult_browser());
         g.set_games(self.game_ticks());
         g.set_sites(self.site_ticks());
-        g.set_block_ads(self.config.site_on(BLOCK_ADS));
         g.set_steam_user(self.config.steam_username().into());
         g.set_data(paths.data.into());
         g.set_binary(paths.binary.into());

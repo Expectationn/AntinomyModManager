@@ -10,7 +10,7 @@
 //! Commands arrive on stdin and results go to stdout, one JSON object per line. Cookie values never
 //! leave this process: the session lives only in the WebView2 profile folder.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::{BufRead, Write};
@@ -26,25 +26,24 @@ use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Window, WindowBuilder, WindowId};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2DownloadOperation, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2WebResourceResponseReceivedEventArgs,
-    ICoreWebView2, ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_22, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED,
+    ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED,
     COREWEBVIEW2_DOWNLOAD_STATE, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
     COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
 };
 use webview2_com::{
     take_pwstr, DownloadStartingEventHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
-    WebResourceRequestedEventHandler, WebResourceResponseReceivedEventHandler, WebResourceResponseViewGetContentCompletedHandler,
+    WebResourceResponseReceivedEventHandler, WebResourceResponseViewGetContentCompletedHandler,
 };
 use windows::Win32::Foundation::HWND;
+use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 use windows::Win32::System::Com::IStream;
 use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, HWND_TOP, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
 };
-use windows_core::{w, Interface, BOOL, HSTRING, PWSTR};
+use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 use wry::{PageLoadEvent, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
 
 use crate::mega;
-use crate::ads;
 use crate::sites;
 
 /// Cookies Invision Community sets for a signed-in member.
@@ -90,8 +89,8 @@ const LEAVE_JS: &str = "window.appLeft = true;";
 const QUIET_JS: &str = "window.stop(); document.documentElement.innerHTML = '';";
 
 /// Requests a page from inside the site, as the site's own scripts do.
-const FETCH_JS: &str = r##"(async (id, url) => {
-    const say = m => window.ipc.postMessage(JSON.stringify({ id, ...m }));
+const FETCH_JS: &str = r##"(async (id, token, url) => {
+    const say = m => window.ipc.postMessage(JSON.stringify({ id, token, ...m }));
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), 30000);
     try {
@@ -111,8 +110,8 @@ const FETCH_JS: &str = r##"(async (id, url) => {
     }
 })"##;
 
-const PICTURE_JS: &str = r##"((id, url) => {
-    const say = m => window.ipc.postMessage(JSON.stringify({ id, ...m }));
+const PICTURE_JS: &str = r##"((id, token, url) => {
+    const say = m => window.ipc.postMessage(JSON.stringify({ id, token, ...m }));
     const image = new Image();
     image.onload = () => say({ picture: true });
     image.onerror = () => say({ picture: false });
@@ -178,6 +177,8 @@ enum Msg {
     NewWindow(SiteId, String),
     /// The person downloaded something there that can't be a mod.
     NotAnArchive(String),
+    /// A requested download was rejected before starting (wrong type or missing folder).
+    FileRejected { id: i64, why: String },
 }
 
 struct Pane {
@@ -220,8 +221,6 @@ struct ModTab {
     loading: bool,
     /// Switched off in Settings. Goes away once its downloads are done.
     off: bool,
-    /// The mod whose Download button is pressed on its page, until its download begins.
-    press: Option<String>,
 }
 
 /// Where the Pages window is.
@@ -241,6 +240,8 @@ struct Request {
     save_to: Option<PathBuf>,
     /// Once checked by the site after a request, it may be asked only one more time.
     checked: bool,
+    /// Per-request random token required in IPC replies.
+    nonce: String,
 }
 
 struct Picture {
@@ -322,6 +323,28 @@ fn attention(text: &str) {
 pub fn origin(url: &str) -> &str {
     let start = url.find("://").map_or(0, |i| i + 3);
     &url[..url[start..].find(['/', '?', '#']).map_or(url.len(), |i| start + i)]
+}
+
+/// Only web pages (and blank/blob pages used by the browser) may be navigated to.
+fn allowed_url(url: &str) -> bool {
+    url.eq_ignore_ascii_case("about:blank")
+        || ["http://", "https://", "blob:"].iter().any(|prefix| {
+            url.get(..prefix.len()).is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+        })
+}
+
+/// Unpredictable per-request token so third-party page scripts cannot forge IPC replies.
+fn new_nonce() -> String {
+    let mut bytes = [0u8; 16];
+    if unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().is_err() {
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        for chunk in bytes.chunks_mut(8) {
+            let v = RandomState::new().build_hasher().finish().to_ne_bytes();
+            chunk.copy_from_slice(&v[..chunk.len()]);
+        }
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn ask_member(view: &WebView, proxy: &EventLoopProxy<Msg>, url: &str) {
@@ -420,28 +443,46 @@ fn on_download(
             return unsafe { args.SetCancel(true) };
         }
         Role::Files => match downloads.starting.take() {
-            Some(s) if !s.cancelled => (s.id, s.url, s.folder),
+            Some(s) if !s.cancelled => {
+                if !sites::is_archive(&name) {
+                    let why = format!("'{name}' was not downloaded. Only .zip, .7z and .rar files can be installed as mods.");
+                    let _ = proxy.send_event(Msg::FileRejected { id: s.id, why });
+                    return unsafe { args.SetCancel(true) };
+                }
+                if s.folder.as_os_str().is_empty() {
+                    let _ = proxy.send_event(Msg::FileRejected { id: s.id, why: "The download folder is not set.".into() });
+                    return unsafe { args.SetCancel(true) };
+                }
+                (s.id, s.url, s.folder)
+            }
             _ => {
                 let _ = proxy.send_event(Msg::Began(0));
                 return unsafe { args.SetCancel(true) };
             }
         },
-        Role::Site(_) if !sites::is_archive(&name) => {
+        Role::Mega | Role::Site(_) if !sites::is_archive(&name) => {
             let _ = proxy.send_event(Msg::NotAnArchive(name));
             return unsafe { args.SetCancel(true) };
         }
         Role::Site(_) if downloads.site_again.iter().any(|a| a.address == address && a.asked.is_some()) => {
             let at = downloads.site_again.iter().position(|a| a.address == address).expect("just found");
             let again = downloads.site_again.remove(at).expect("just found");
+            if again.folder.as_os_str().is_empty() {
+                let _ = proxy.send_event(Msg::FileRejected { id: again.id, why: "The download folder is not set.".into() });
+                return unsafe { args.SetCancel(true) };
+            }
             (again.id, String::new(), again.folder)
         }
         Role::Mega | Role::Site(_) => {
-            downloads.by_hand += 1;
-            let folder = match role {
+            let base = match role {
                 Role::Site(site) => downloads.site_folders.get(site).cloned().unwrap_or_default(),
                 _ => downloads.mega_folder.clone(),
             };
-            (-downloads.by_hand, String::new(), folder.join(downloads.by_hand.to_string()))
+            if base.as_os_str().is_empty() {
+                return unsafe { args.SetCancel(true) };
+            }
+            downloads.by_hand += 1;
+            (-downloads.by_hand, String::new(), base.join(downloads.by_hand.to_string()))
         }
     };
     fs::create_dir_all(&folder)?;
@@ -480,38 +521,6 @@ fn on_response(
     unsafe { response.GetContent(&done) }
 }
 
-/// Answers requests to advertising services with nothing, while `block` is set.
-/// An empty answer rather than an error: after an error, ModDB gets its ads from somewhere else.
-fn stop_ads(webview: &ICoreWebView2, block: Rc<Cell<bool>>) -> windows_core::Result<()> {
-    let environment = unsafe { webview.cast::<ICoreWebView2_2>()?.Environment()? };
-    let on_request = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args.filter(|_| block.get()) else { return Ok(()) };
-        let request = unsafe { args.Request()? };
-        // The filters below also let through addresses that only mention one of the services
-        if ads::is_ad(&text(|p| unsafe { request.Uri(p) })) {
-            unsafe { args.SetResponse(&environment.CreateWebResourceResponse(None, 200, w!("OK"), w!("Access-Control-Allow-Origin: *"))?)? };
-        }
-        Ok(())
-    }));
-    unsafe { webview.add_WebResourceRequested(&on_request, &mut 0)? };
-    let everywhere = webview.cast::<ICoreWebView2_22>();
-    for filter in ads::HOSTS.iter().flat_map(|host| [format!("*://{host}/*"), format!("*://*.{host}/*")]) {
-        let filter = HSTRING::from(filter);
-        match &everywhere {
-            Ok(webview) => unsafe {
-                webview.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                    &filter,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-                )?;
-            },
-            // Older versions of WebView2 only look at the page itself, which is where ads come from
-            Err(_) => unsafe { webview.AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)? },
-        }
-    }
-    Ok(())
-}
-
 struct Browser {
     page_url: String,
     login_url: String,
@@ -527,7 +536,6 @@ struct Browser {
     front: Option<SiteId>,
     place: Option<[i32; 4]>,
     app_window: isize,
-    block_ads: Rc<Cell<bool>>,
     stage: Stage,
     /// Requests that wait for the Pages window to be on the site.
     waiting: Vec<Request>,
@@ -572,18 +580,20 @@ impl Browser {
         }
         if matches!(role, Role::Site(_)) {
             // Opening a tab leaves the keyboard where it is.
-            // Links that start another program, such as a site's own mod manager, do nothing
-            builder = builder.with_focused(false).with_navigation_handler(|url| ["http:", "https:", "about:", "blob:"].iter().any(|s| url.starts_with(s)));
-        } else if role != Role::Mega {
-            // A download that is really on MEGA goes to the app, which fetches it from there
-            builder = builder.with_navigation_handler(move |url| {
-                let stays = !mega::is_mega(&url);
-                if !stays {
-                    let _ = on_go.send_event(Msg::WentToMega(role, url));
-                }
-                stays
-            });
+            builder = builder.with_focused(false);
         }
+        // Links that start another program (file:, ms-msdt:, nxm:, etc.) are blocked in every role
+        builder = builder.with_navigation_handler(move |url| {
+            if !allowed_url(&url) {
+                return false;
+            }
+            if matches!(role, Role::Pages | Role::Files) && mega::is_mega(&url) {
+                // A download that is really on MEGA goes to the app, which fetches it from there
+                let _ = on_go.send_event(Msg::WentToMega(role, url));
+                return false;
+            }
+            true
+        });
         let view = builder.build(&window).map_err(|e| format!("WebView2 could not start: {e}"))?;
 
         let (downloads, proxy) = (self.downloads.clone(), self.proxy.clone());
@@ -623,15 +633,18 @@ impl Browser {
                 args.SetHandled(true)?;
                 args.IsUserInitiated(&mut clicked)?;
             }
-            // Whatever opens by itself is an advertisement
-            if clicked.as_bool() {
-                let _ = proxy.send_event(Msg::NewWindow(site, text(|p| unsafe { args.Uri(p) })));
+            // Whatever opens by itself is an advertisement; other roles never open popups
+            if let Role::Site(site) = role {
+                if clicked.as_bool() {
+                    let _ = proxy.send_event(Msg::NewWindow(site, text(|p| unsafe { args.Uri(p) })));
+                }
             }
             Ok(())
         }));
         let attach = || unsafe {
             let webview = view.webview();
             webview.add_ProcessFailed(&on_crash, &mut 0)?;
+            webview.add_NewWindowRequested(&on_window, &mut 0)?;
             let staging = HSTRING::from(self.staging.as_path());
             webview.cast::<ICoreWebView2_13>()?.Profile()?.SetDefaultDownloadFolderPath(&staging)?;
             webview.cast::<ICoreWebView2_4>()?.add_DownloadStarting(&on_start, &mut 0)?;
@@ -639,9 +652,7 @@ impl Browser {
                 webview.cast::<ICoreWebView2_2>()?.add_WebResourceResponseReceived(&on_answer, &mut 0)?;
             }
             if matches!(role, Role::Site(_)) {
-                webview.add_NewWindowRequested(&on_window, &mut 0)?;
                 webview.add_HistoryChanged(&on_history, &mut 0)?;
-                stop_ads(&webview, self.block_ads.clone())?;
             }
             windows_core::Result::Ok(())
         };
@@ -724,13 +735,13 @@ impl Browser {
         if old.off && !self.downloads.borrow().site_again.iter().any(|a| a.site == site) {
             return;
         }
-        let (page, off, press) = (old.page.clone(), old.off, old.press.clone());
+        let (page, off) = (old.page.clone(), old.off);
         drop(old);
         let opened = if self.crashes > MOST_CRASHES { Err(CRASHED.to_owned()) } else { self.open_pane(target, Role::Site(site)) };
         match opened {
             Ok(pane) => {
                 let _ = pane.view.load_url(&page);
-                self.mod_tabs.insert(site, ModTab { pane, page, ready: false, started: false, loading: true, off, press });
+                self.mod_tabs.insert(site, ModTab { pane, page, ready: false, started: false, loading: true, off });
                 self.tell_page(site);
                 self.arrange();
             }
@@ -812,8 +823,9 @@ impl Browser {
             _ => return,
         }
         let Some(pane) = &self.pages else { return };
-        for request in self.waiting.drain(..) {
+        for mut request in self.waiting.drain(..) {
             let (id, url) = (request.id, json!(request.url));
+            request.nonce = new_nonce();
             if request.save_to.is_some() {
                 let picture = Picture { request, address: String::new(), loaded: None, again: false };
                 self.pictures.borrow_mut().insert(id, picture);
@@ -821,8 +833,9 @@ impl Browser {
                     Msg::PictureAddress { id, address: address.as_str().unwrap_or("").to_owned() }
                 });
             } else {
+                let token = json!(&request.nonce);
                 self.asked.insert(id, request);
-                let _ = pane.view.evaluate_script(&format!("{FETCH_JS}({id}, {url})"));
+                let _ = pane.view.evaluate_script(&format!("{FETCH_JS}({id}, {token}, {url})"));
             }
         }
         // Going to a page ends everything the current one is doing, so that waits for the rest
@@ -837,7 +850,11 @@ impl Browser {
 
     fn said(&mut self, target: &EventLoopWindowTarget<Msg>, said: Value) {
         let Some(id) = said["id"].as_i64() else { return };
+        let Some(token) = said["token"].as_str() else { return };
         if let Some(loaded) = said["picture"].as_bool() {
+            if !self.pictures.borrow().get(&id).is_some_and(|p| p.request.nonce == token) {
+                return;
+            }
             if loaded {
                 if let Some(p) = self.pictures.borrow_mut().get_mut(&id) {
                     p.loaded = Some(Instant::now());
@@ -846,6 +863,9 @@ impl Browser {
                 reply(id, json!({ "error": "The picture did not load." }));
             }
             return self.send_waiting(target);
+        }
+        if !self.asked.get(&id).is_some_and(|r| r.nonce == token) {
+            return;
         }
         let Some(mut request) = self.asked.remove(&id) else { return };
         if said["challenge"] == true {
@@ -863,6 +883,9 @@ impl Browser {
             self.to_read.push_back(request);
         } else {
             let mut answer = said;
+            if let Some(obj) = answer.as_object_mut() {
+                obj.remove("token");
+            }
             answer["picture"] = Value::Null;
             reply(id, answer);
         }
@@ -1082,7 +1105,6 @@ impl Browser {
 
     fn open_mod_site(&mut self, target: &EventLoopWindowTarget<Msg>, site: SiteId, command: &Value) {
         self.app_window = command["window"].as_i64().unwrap_or(0) as isize;
-        self.block_ads.set(command["block_ads"] == true);
         // The person asked for it, so an earlier crash doesn't count
         self.crashes = 0;
         let page = command["url"].as_str().unwrap_or("about:blank").to_owned();
@@ -1094,9 +1116,8 @@ impl Browser {
             },
         };
         self.downloads.borrow_mut().site_folders.insert(site, folder_of(command));
-        let press = command["press"].as_str().map(str::to_owned);
         let _ = pane.view.load_url(&page);
-        self.mod_tabs.insert(site, ModTab { pane, page, ready: false, started: false, loading: true, off: false, press });
+        self.mod_tabs.insert(site, ModTab { pane, page, ready: false, started: false, loading: true, off: false });
         self.arrange();
     }
 
@@ -1140,13 +1161,6 @@ impl Browser {
             self.place = numbers.filter(|[_, _, width, height]| *width > 0 && *height > 0);
             return self.arrange();
         }
-        if command["do"] == "site-ads" {
-            self.block_ads.set(command["block"] == true);
-            for tab in self.mod_tabs.values() {
-                let _ = unsafe { tab.pane.view.webview().Reload() };
-            }
-            return;
-        }
         let Some(site) = site else { return };
         if command["do"] == "site" {
             return self.open_mod_site(target, site, command);
@@ -1157,10 +1171,6 @@ impl Browser {
             "back" => unsafe { webview.GoBack() },
             "forward" => unsafe { webview.GoForward() },
             "reload" => unsafe { webview.Reload() },
-            "no-press" => {
-                tab.press = None;
-                Ok(())
-            }
             // Switched off in Settings
             _ => {
                 tab.off = true;
@@ -1197,15 +1207,15 @@ impl Browser {
         let id = command["id"].as_i64().unwrap_or(0);
         let url = command["url"].as_str().unwrap_or("").to_owned();
         match command["do"].as_str().unwrap_or("") {
-            "page" => self.waiting.push(Request { id, url, save_to: None, checked: false }),
-            "picture" => self.waiting.push(Request { id, url, save_to: Some(PathBuf::from(command["file"].as_str().unwrap_or(""))), checked: false }),
+            "page" => self.waiting.push(Request { id, url, save_to: None, checked: false, nonce: String::new() }),
+            "picture" => self.waiting.push(Request { id, url, save_to: Some(PathBuf::from(command["file"].as_str().unwrap_or(""))), checked: false, nonce: String::new() }),
             "sign-in" => return self.sign_in(target),
             "download" => {
                 self.to_start.push_back((id, url, folder_of(command)));
                 return self.start_next(target);
             }
             "mega" => return self.open_mega(target, command),
-            "site" | "site-show" | "site-go" | "site-ads" => return self.site_command(target, command),
+            "site" | "site-show" | "site-go" => return self.site_command(target, command),
             "note" => {
                 if let Some(pane) = &self.mega {
                     pane.window.set_title(command["text"].as_str().unwrap_or(""));
@@ -1248,25 +1258,21 @@ impl Browser {
                 if let Ok(page) = tab.pane.view.url() {
                     tab.page = page;
                 }
-                let press = tab.press.as_ref().and_then(|id| sites::site(site)?.press_download(id));
-                if let Some(script) = press {
-                    let _ = tab.pane.view.evaluate_script(&script);
-                }
                 self.tell_page(site);
                 self.arrange();
             }
             Msg::PageStarted(site) => {
                 let Some(tab) = self.mod_tabs.get_mut(site) else { return };
                 (tab.started, tab.loading) = (true, true);
-                if self.block_ads.get() {
-                    let _ = tab.pane.view.evaluate_script(ads::HIDE_PLACES);
-                }
                 self.tell_page(site);
                 self.arrange();
             }
             Msg::History(site) => self.tell_page(site),
             Msg::NewWindow(site, url) => {
                 let Some(tab) = self.mod_tabs.get(site) else { return };
+                if !allowed_url(&url) {
+                    return;
+                }
                 if sites::same_site(&url, &tab.pane.view.url().unwrap_or_default()) {
                     let _ = tab.pane.view.load_url(&url);
                 } else {
@@ -1274,6 +1280,14 @@ impl Browser {
                 }
             }
             Msg::NotAnArchive(name) => emit(json!({ "event": "not-an-archive", "text": name })),
+            Msg::FileRejected { id, why } => {
+                failed(id, &why);
+                if let Some(pane) = self.files.as_mut().filter(|p| p.shown) {
+                    pane.hide();
+                    attention("");
+                }
+                self.decided = Some(Instant::now());
+            }
             Msg::Looked(Role::Files, page) => self.looked_at_file(&page),
             Msg::Looked(_, page) => self.looked_at_page(target, &page),
             Msg::PageRead(page) if page["old"] == true => {}
@@ -1302,7 +1316,11 @@ impl Browser {
                 let mut pictures = self.pictures.borrow_mut();
                 let (Some(picture), Some(pane)) = (pictures.get_mut(&id), &self.pages) else { return };
                 picture.address = address;
-                let _ = pane.view.evaluate_script(&format!("{PICTURE_JS}({id}, {})", json!(picture.request.url)));
+                let _ = pane.view.evaluate_script(&format!(
+                    "{PICTURE_JS}({id}, {}, {})",
+                    json!(&picture.request.nonce),
+                    json!(&picture.request.url)
+                ));
             }
             Msg::PictureBytes { id, bytes } => {
                 let Some(picture) = self.pictures.borrow_mut().remove(&id) else { return };
@@ -1331,7 +1349,6 @@ impl Browser {
                 if let Some((name, folder, role)) = began {
                     let site = if let Role::Site(site) = role { Some(site) } else { None };
                     let page = site.and_then(|s| self.mod_tabs.get_mut(s)).and_then(|tab| {
-                        tab.press = None;
                         tab.page = tab.pane.view.url().ok()?;
                         Some(tab.page.clone())
                     });
@@ -1486,7 +1503,6 @@ pub fn run(args: Args) -> Result<(), String> {
         front: None,
         place: None,
         app_window: 0,
-        block_ads: Rc::default(),
         stage: Stage::Empty,
         waiting: Vec::new(),
         asked: HashMap::new(),
@@ -1528,5 +1544,35 @@ mod tests {
         assert_eq!(origin("https://www.loverslab.com/files/?a=1"), "https://www.loverslab.com");
         assert_eq!(origin("http://127.0.0.1:8080?x"), "http://127.0.0.1:8080");
         assert_eq!(origin("https://example.com"), "https://example.com");
+    }
+
+    #[test]
+    fn navigation_allows_only_web_blank_and_blob_urls() {
+        assert!(allowed_url("https://mods.paradoxplaza.com/mods/1/Any"));
+        assert!(allowed_url("HTTP://127.0.0.1:8080/page"));
+        assert!(allowed_url("about:blank"));
+        assert!(allowed_url("ABOUT:BLANK"));
+        assert!(allowed_url("blob:https://mega.nz/1234"));
+        for blocked in [
+            "file:///C:/Windows/win.ini",
+            "ms-msdt:/id",
+            "search-ms:query=test",
+            "nxm://skyrim/mods/1",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "about:settings",
+            "http:relative",
+        ] {
+            assert!(!allowed_url(blocked), "should block {blocked}");
+        }
+    }
+
+    #[test]
+    fn ipc_nonces_are_hex_and_unique() {
+        let a = new_nonce();
+        let b = new_nonce();
+        assert_eq!(a.len(), 32);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
     }
 }

@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
-use antinomy::ads::BLOCK_ADS;
 use antinomy::browser::origin;
 use antinomy::games::Game;
 use antinomy::sites::{self, ModSite, SITES, WORKSHOP};
@@ -92,13 +91,6 @@ pub fn wire(app: &App) {
             });
         });
     });
-    app.global::<ui::Settings>().on_set_block_ads(|on| {
-        with(|s, app| {
-            s.config.set_site(BLOCK_ADS, on);
-            s.tell_open_site(&json!({ "do": "site-ads", "block": on }));
-            app.global::<ui::Settings>().set_block_ads(on);
-        });
-    });
     app.global::<ui::Settings>().on_set_site(|id, on| {
         with(|s, app| {
             s.config.set_site(&id, on);
@@ -117,11 +109,22 @@ pub fn current(app: &App) -> Option<&'static ModSite> {
     sites::site(&app.global::<ui::Sites>().get_current())
 }
 
+fn trial_site() -> Option<String> {
+    #[cfg(any(test, feature = "headless"))]
+    {
+        std::env::var("ANTINOMY_TRIAL_SITE").ok()
+    }
+    #[cfg(not(any(test, feature = "headless")))]
+    {
+        None
+    }
+}
+
 /// `ANTINOMY_TRIAL_SITE` stands in for every site in tests, also for a page of one.
 pub fn trial_page(page: &str) -> String {
-    match std::env::var("ANTINOMY_TRIAL_SITE") {
-        Ok(test) => format!("{}{}", origin(&test), &page[origin(page).len()..]),
-        Err(_) => page.to_owned(),
+    match trial_site() {
+        Some(test) => format!("{}{}", origin(&test), &page[origin(page).len()..]),
+        None => page.to_owned(),
     }
 }
 
@@ -179,7 +182,6 @@ impl State {
     /// Shows the app's list of a site's mods instead of the site itself, which stays as it is.
     pub fn back_to_list(&mut self, app: &App, site: &'static ModSite) {
         self.set_website(site, false);
-        self.tell_open_site(&json!({ "do": "site-go", "site": site.id, "to": "no-press" }));
         if current(app).is_some_and(|c| c.id == site.id) {
             app.global::<ui::Sites>().set_website(false);
             if app.global::<Shell>().get_tab() == Tab::Site {
@@ -212,14 +214,13 @@ impl State {
     fn try_load_site(&mut self, app: &App, site: &'static ModSite, page: Option<&str>) -> Result<(), String> {
         let game = self.config.game();
         let mod_dir = self.config.mod_folder().ok_or("The game data folder is not set. Choose it in Settings.")?;
-        let list = std::env::var("ANTINOMY_TRIAL_SITE").ok().or_else(|| site.page(game.id).map(str::to_owned));
-        let press = self.wanted_id(site).filter(|_| page.is_some());
+        let list = trial_site().or_else(|| site.page(game.id).map(str::to_owned));
+        let for_download = page.is_some() && self.wanted_id(site).is_some();
         let url = page.map(trial_page).or(list).ok_or_else(|| format!("{} has no mods for {}.", site.name, game.name))?;
         let folder = self.new_site_folder();
         fs::create_dir_all(&folder).map_err(|e| format!("The download folder could not be created: {e}"))?;
-        let block_ads = self.config.site_on(BLOCK_ADS);
-        self.tell_site(&json!({ "do": "site", "site": site.id, "url": url, "folder": folder, "window": handle(app), "block_ads": block_ads, "press": press }))?;
-        self.mod_sites.open.insert(site.id, OpenSite { site, game, mod_dir, for_download: press.is_some() });
+        self.tell_site(&json!({ "do": "site", "site": site.id, "url": url, "folder": folder, "window": handle(app) }))?;
+        self.mod_sites.open.insert(site.id, OpenSite { site, game, mod_dir, for_download });
         Ok(())
     }
 

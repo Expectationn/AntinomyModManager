@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use windows::core::{Interface, HSTRING, PCWSTR};
-use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SHARING_VIOLATION};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ};
 use windows::Win32::System::Registry::{RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ};
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLGP_RAWPATH};
@@ -68,7 +68,7 @@ impl Place {
 
 /// Windows lets nobody write to a program that is running.
 pub fn is_running(place: &Place) -> bool {
-    OpenOptions::new().write(true).open(place.app()).is_err_and(|e| e.kind() != io::ErrorKind::NotFound)
+    OpenOptions::new().write(true).open(place.app()).is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32))
 }
 
 /// Waits for the app to close, for at most `time`. `install` says so if it didn't.

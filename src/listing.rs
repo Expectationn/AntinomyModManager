@@ -96,11 +96,17 @@ pub fn download_page(site: &ModSite, entry: &Entry) -> String {
 // ---------------------------------------------------------------- asking
 
 /// Points at made-up sites on this PC in tests.
+#[cfg(any(test, feature = "headless"))]
 fn server(site: &ModSite, real: &str) -> String {
     match std::env::var("ANTINOMY_TRIAL_LISTS") {
         Ok(test) => format!("{test}/{}", site.id),
         Err(_) => real.to_owned(),
     }
+}
+
+#[cfg(not(any(test, feature = "headless")))]
+fn server(_site: &ModSite, real: &str) -> String {
+    real.to_owned()
 }
 
 /// Gets an answer, sending `body` if there is one.
@@ -192,7 +198,11 @@ fn line(v: &Value) -> String {
 }
 
 fn web(address: String) -> String {
-    if address.starts_with("https://") || std::env::var("ANTINOMY_TRIAL_LISTS").is_ok() { address } else { String::new() }
+    #[cfg(any(test, feature = "headless"))]
+    if std::env::var("ANTINOMY_TRIAL_LISTS").is_ok() {
+        return address;
+    }
+    if address.starts_with("https://") { address } else { String::new() }
 }
 
 // ---------------------------------------------------------------- Nexus Mods

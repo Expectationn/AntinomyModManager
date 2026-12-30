@@ -4,7 +4,6 @@ mod common;
 
 use std::fs;
 
-use antinomy::ads::BLOCK_ADS;
 use antinomy::config::Config;
 use antinomy::install::{install, Installed};
 use antinomy::records::remove_older;
@@ -18,16 +17,22 @@ use common::{repo, temp, write};
 #[test]
 fn sites_are_on_until_switched_off_and_stay_that_way() {
     let dir = temp("site_switches");
-    write(dir.join("config.json"), br#"{"mod_sites":"damaged","custom":1}"#);
+    write(dir.join("config.json"), br#"{"mod_sites":"damaged","block_ads":true,"custom":1}"#);
     let mut config = Config::load(&dir);
+    assert!(config.problem.is_none());
     assert!(config.site_on("nexus") && config.site_on("moddb"));
-    assert!(!config.site_on(BLOCK_ADS));
     config.set_site("nexus", false);
-    config.set_site(BLOCK_ADS, true);
     let config = Config::load(&dir);
-    assert!(!config.site_on("nexus") && config.site_on("moddb") && config.site_on(BLOCK_ADS));
+    assert!(config.problem.is_none());
+    assert!(!config.site_on("nexus") && config.site_on("moddb"));
     let saved: Value = serde_json::from_str(&fs::read_to_string(dir.join("config.json")).unwrap()).unwrap();
-    assert_eq!((&saved["mod_sites"], &saved["custom"]), (&json!({ "nexus": false, "block_ads": true }), &json!(1)));
+    assert_eq!((&saved["mod_sites"], &saved["custom"]), (&json!({ "nexus": false }), &json!(1)));
+
+    // Legacy config files with mod_sites.block_ads still load cleanly
+    write(dir.join("config.json"), br#"{"mod_sites":{"nexus":false,"block_ads":true}}"#);
+    let legacy = Config::load(&dir);
+    assert!(legacy.problem.is_none());
+    assert!(!legacy.site_on("nexus") && legacy.site_on("moddb"));
     fs::remove_dir_all(dir).unwrap();
 }
 

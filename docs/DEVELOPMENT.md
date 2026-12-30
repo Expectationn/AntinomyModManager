@@ -10,8 +10,8 @@ Settings, playsets and sign-ins are in `%LOCALAPPDATA%\AntinomyModManager`. Only
   change), and ModDB's feed of its newest files. Nexus Mods wants apps to be registered with it before they are released to the
   public, and its rules forbid reading its web pages with a program.
 - A download opens the site's own page. The browser process puts it in the app's window as a child window, so nothing the app
-  draws can be in front of it: it is hidden while a dialog is open. The person signs in there, and chooses Slow download on
-  Nexus Mods. The app presses a button on one site only: Download on the page of a Paradox mod the person chose in the app.
+  draws can be in front of it: it is hidden while a dialog is open. The person signs in there and starts the download
+  themselves (**Download** on Paradox Mods, **Slow download** on Nexus Mods; ModDB starts by itself).
   It takes over downloads of `.zip`, `.7z` and `.rar` files, refuses all others, and stops windows that open by themselves.
   To add a site, add it to `SITES` in `src/sites.rs` and to `src/listing.rs`.
 - **Adult Mods (18+)** is off until someone who says they are an adult turns it on in Settings and signs in to LoversLab
@@ -25,6 +25,8 @@ sites. Delete it to sign out of all of them.
 ## Installer
 
     .\build_installer.ps1
+
+(If PowerShell blocks local scripts, run `powershell -ExecutionPolicy Bypass -File .\build_installer.ps1`.)
 
 builds `dist\AntinomyModManager-Setup-<version>.exe` from the app, `tools/7z.exe`, and the licenses of everything in it.
 The version is in `Cargo.toml` and `installer/Cargo.toml`. The setup program and the uninstaller are in `installer/`:
@@ -95,7 +97,6 @@ release; without it, this build doesn't look for updates when it opens.
 | `src/records.rs`, `src/signature.rs` | Installed LoversLab mods and their updates |
 | `src/category.rs`, `src/modpage.rs`, `src/description.rs` | Reads LoversLab's lists, mod pages and descriptions |
 | `src/browser.rs` | The browser process: sign-in, pages, pictures, downloads |
-| `src/ads.rs` | The ad services that are not loaded in the tabs of the mod websites |
 | `src/sites.rs`, `src/app/mod_sites.rs` | The mod websites and their switches |
 | `src/listing.rs`, `src/app/site_list.rs` | The lists and mod pages of the mod websites |
 | `src/mega.rs` | Downloads from MEGA |
