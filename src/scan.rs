@@ -292,6 +292,12 @@ pub fn scan_mod_directory(mod_dir: &Path, tracked: &TrackedMods) -> Vec<ModInfo>
             files.push(p);
         }
     }
+    let sort_key = |p: &Path| {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        (name.to_lowercase(), name)
+    };
+    files.sort_by_cached_key(|p| sort_key(p));
+    folders.sort_by_cached_key(|p| sort_key(p));
 
     let mut mods: Vec<ModInfo> = files.iter().filter_map(|f| parse_mod_file(f)).collect();
     let mut known_paths = HashSet::new();

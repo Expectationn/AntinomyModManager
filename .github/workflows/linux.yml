@@ -60,7 +60,7 @@ jobs:
         run: cargo check --release --all-targets
 
       - name: Run test suite (release)
-        run: cargo test --release
+        run: cargo test --release --no-fail-fast
 
       - name: Build and smoke-test headless binary
         run: |
@@ -165,7 +165,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run main test suite (release)
-        run: cargo test --release
+        run: cargo test --release --no-fail-fast
 
       - name: Run installer test suite
         run: cargo test --manifest-path installer/Cargo.toml

@@ -128,6 +128,7 @@ fn signed_folders(mod_dir: &Path, game: &str) -> Vec<(String, Map<String, Value>
         })
         .collect();
     found.retain(|(name, _)| !name.starts_with('.')); // set aside while being replaced
+    found.sort_by_cached_key(|(name, _)| (name.to_lowercase(), name.clone()));
     found
 }
 

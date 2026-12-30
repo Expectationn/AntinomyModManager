@@ -59,16 +59,9 @@ fn settings_match_the_first_version() {
         c.set_debug_mode(true);
         let folder = games::detect_data_folder(c.game());
         let load_order = c.load_order_file().unwrap().to_string_lossy().into_owned();
-        let load_order = load_order.strip_prefix(&folder).map_or(load_order.clone(), |rest| {
-            #[cfg(windows)]
-            {
-                format!("<found on this PC>{rest}")
-            }
-            #[cfg(not(windows))]
-            {
-                format!("<found on this PC>{}", rest.replace('/', "\\"))
-            }
-        });
+        let load_order = load_order.strip_prefix(&folder).map_or(load_order.clone(), |rest| format!("<found on this PC>{rest}"));
+        #[cfg(not(windows))]
+        let load_order = load_order.replace('/', "\\");
         let our_args = json!([c.launch_arguments(), c.visible_games(), load_order, c.adult_browser()]);
 
         let theirs_args = recorded(&format!("settings_{name}"), &first);

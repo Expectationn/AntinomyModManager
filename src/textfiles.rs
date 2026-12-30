@@ -70,7 +70,7 @@ pub fn base_name(rel: &str) -> &str {
 /// that `skip` names are left out, and links to other folders are not followed.
 pub fn walk(folder: &Path, skip: &dyn Fn(&str) -> bool) -> Vec<Found> {
     fn visit(folder: &Path, prefix: &str, skip: &dyn Fn(&str) -> bool, out: &mut Vec<Found>) {
-        let mut folders = Vec::new();
+        let (mut files, mut folders) = (Vec::new(), Vec::new());
         for e in fs::read_dir(folder).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(kind) = e.file_type() else { continue };
@@ -79,8 +79,13 @@ pub fn walk(folder: &Path, skip: &dyn Fn(&str) -> bool) -> Vec<Found> {
                     folders.push(name);
                 }
             } else if !kind.is_symlink() || e.path().is_file() {
-                out.push(Found { path: e.path(), rel: format!("{prefix}{name}") });
+                files.push((name, e.path()));
             }
+        }
+        files.sort_by_cached_key(|(name, _)| (name.to_lowercase(), name.clone()));
+        folders.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        for (name, path) in files {
+            out.push(Found { path, rel: format!("{prefix}{name}") });
         }
         for name in folders {
             visit(&folder.join(&name), &format!("{prefix}{name}/"), skip, out);

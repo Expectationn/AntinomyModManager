@@ -34,7 +34,7 @@ fn relocate(rows: Value, from: &Path, to: &Path) -> Value {
     let key = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
     let mut rows = rows;
     for row in rows.as_array_mut().unwrap() {
-        row[6] = json!(row[6].as_str().unwrap().replace(&key(from), &key(to)));
+        row[6] = json!(row[6].as_str().unwrap().replace('/', "\\").replace(&key(from), &key(to)));
     }
     rows
 }
