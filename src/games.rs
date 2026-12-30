@@ -366,7 +366,7 @@ pub fn detect_data_folder(game: &Game) -> String {
     if let Some(found) = first_existing(ordered.iter().cloned(), has_content) {
         return found;
     }
-    if let Some(found) = first_existing(ordered, Path::is_dir) {
+    if let Some(found) = first_existing(ordered.into_iter(), Path::is_dir) {
         return found;
     }
 
