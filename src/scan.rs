@@ -169,10 +169,33 @@ pub fn parse_mod_file(file: &Path) -> Option<ModInfo> {
     let sibling = mod_dir.join(stem(&filename));
 
     let target = if path.is_empty() { &archive } else { &path };
-    let mut valid = !target.is_empty() && {
-        let t = Path::new(target);
-        if t.is_absolute() { t.exists() } else { docs_dir.join(t).exists() || mod_dir.join(t).exists() }
+    let resolve_target = |raw: &str| -> PathBuf {
+        #[cfg(not(windows))]
+        {
+            if let Some(host) = crate::load_order::from_proton_path(raw, docs_dir) {
+                return host;
+            }
+            let normalized = raw.replace('\\', "/");
+            let t = Path::new(&normalized);
+            if t.is_absolute() {
+                t.to_path_buf()
+            } else {
+                let (a, b) = (docs_dir.join(t), mod_dir.join(t));
+                if !a.exists() && b.exists() { b } else { a }
+            }
+        }
+        #[cfg(windows)]
+        {
+            let t = Path::new(raw);
+            if t.is_absolute() {
+                t.to_path_buf()
+            } else {
+                let (a, b) = (docs_dir.join(t), mod_dir.join(t));
+                if !a.exists() && b.exists() { b } else { a }
+            }
+        }
     };
+    let mut valid = !target.is_empty() && resolve_target(target).exists();
     if !valid && sibling.is_dir() {
         valid = true;
         if path.is_empty() {
@@ -182,11 +205,31 @@ pub fn parse_mod_file(file: &Path) -> Option<ModInfo> {
 
     let content_folder = if path.is_empty() {
         sibling.is_dir().then_some(sibling)
-    } else if Path::new(&path).is_absolute() {
-        Some(PathBuf::from(&path))
     } else {
-        let (a, b) = (docs_dir.join(&path), mod_dir.join(&path));
-        Some(if !a.is_dir() && b.is_dir() { b } else { a })
+        #[cfg(not(windows))]
+        {
+            if let Some(host) = crate::load_order::from_proton_path(&path, docs_dir) {
+                Some(host)
+            } else {
+                let normalized = path.replace('\\', "/");
+                let p = Path::new(&normalized);
+                if p.is_absolute() {
+                    Some(p.to_path_buf())
+                } else {
+                    let (a, b) = (docs_dir.join(p), mod_dir.join(p));
+                    Some(if !a.is_dir() && b.is_dir() { b } else { a })
+                }
+            }
+        }
+        #[cfg(windows)]
+        {
+            if Path::new(&path).is_absolute() {
+                Some(PathBuf::from(&path))
+            } else {
+                let (a, b) = (docs_dir.join(&path), mod_dir.join(&path));
+                Some(if !a.is_dir() && b.is_dir() { b } else { a })
+            }
+        }
     };
 
     Some(ModInfo {
@@ -236,12 +279,17 @@ pub struct Library {
     pub workshop: Vec<workshop::Item>,
     mods: Vec<ModInfo>,
     by_file: HashMap<String, usize>,
+    by_file_lower: HashMap<String, usize>,
 }
 
 impl Library {
     pub fn new(mods: Vec<ModInfo>) -> Self {
         let by_file = mods.iter().enumerate().map(|(i, m)| (m.filename.clone(), i)).collect();
-        Self { workshop: Vec::new(), mods, by_file }
+        let mut by_file_lower = HashMap::with_capacity(mods.len());
+        for (i, m) in mods.iter().enumerate() {
+            by_file_lower.entry(m.filename.to_lowercase()).or_insert(i);
+        }
+        Self { workshop: Vec::new(), mods, by_file, by_file_lower }
     }
 
     pub fn mods(&self) -> &[ModInfo] {
@@ -249,7 +297,7 @@ impl Library {
     }
 
     pub fn index(&self, filename: &str) -> Option<usize> {
-        self.by_file.get(filename).copied()
+        self.by_file.get(filename).copied().or_else(|| self.by_file_lower.get(&filename.to_lowercase()).copied())
     }
 
     pub fn get(&self, filename: &str) -> Option<&ModInfo> {

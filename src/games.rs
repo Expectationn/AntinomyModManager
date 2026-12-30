@@ -326,28 +326,52 @@ pub fn detect_data_folder(game: &Game) -> String {
         .or_else(|| places().data_local.clone())
         .or_else(|| places().home.as_ref().map(|h| format!("{h}/.local/share")));
 
-    let native = xdg_data.iter().flat_map(|d| {
-        game.doc_folders.iter().map(move |f| format!("{d}/Paradox Interactive/{f}"))
-    });
-    let proton = places().steam_libraries.iter().flat_map(|lib| {
-        game.doc_folders.iter().map(move |f| {
-            format!(
-                "{lib}/steamapps/compatdata/{}/pfx/drive_c/users/steamuser/Documents/Paradox Interactive/{f}",
-                game.steam_app_id
-            )
+    let native: Vec<String> = xdg_data
+        .iter()
+        .flat_map(|d| game.doc_folders.iter().map(move |f| format!("{d}/Paradox Interactive/{f}")))
+        .collect();
+    let proton: Vec<String> = places()
+        .steam_libraries
+        .iter()
+        .flat_map(|lib| {
+            game.doc_folders.iter().map(move |f| {
+                format!(
+                    "{lib}/steamapps/compatdata/{}/pfx/drive_c/users/steamuser/Documents/Paradox Interactive/{f}",
+                    game.steam_app_id
+                )
+            })
         })
-    });
-    if let Some(found) = first_existing(native.chain(proton), Path::is_dir) {
+        .collect();
+
+    let binary = detect_binary(game);
+    let prefers_proton = Path::new(&binary)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+
+    let ordered: Vec<String> = if prefers_proton {
+        proton.into_iter().chain(native).collect()
+    } else {
+        native.into_iter().chain(proton).collect()
+    };
+
+    // Prefer an existing data folder that actually has mods or a load-order file over an empty stub.
+    let has_content = |p: &Path| {
+        p.is_dir()
+            && (p.join("dlc_load.json").is_file()
+                || p.join("content_load.json").is_file()
+                || p.join("playsets.json").is_file()
+                || fs::read_dir(p.join("mod")).is_ok_and(|mut d| d.next().is_some()))
+    };
+    if let Some(found) = first_existing(ordered.iter().cloned(), has_content) {
+        return found;
+    }
+    if let Some(found) = first_existing(ordered, Path::is_dir) {
         return found;
     }
 
     // If neither data folder exists yet, prefer an existing Proton prefix when the game binary is a `.exe`.
-    let binary = detect_binary(game);
-    if Path::new(&binary)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
-    {
+    if prefers_proton {
         for lib in &places().steam_libraries {
             let docs = format!(
                 "{lib}/steamapps/compatdata/{}/pfx/drive_c/users/steamuser/Documents",

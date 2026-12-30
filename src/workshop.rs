@@ -180,7 +180,8 @@ fn mod_text(id: &str, folder: &Path, out: &Path, descriptor: &str, details: Deta
     }
     let normalized = normpath(&folder.to_string_lossy());
     let path = if crate::load_order::is_proton_game(out, None) {
-        crate::load_order::to_proton_path(&normalized)
+        // Clausewitz `.mod` files expect forward slashes (backslashes can act as escapes).
+        crate::load_order::to_proton_path(&normalized).replace('\\', "/")
     } else {
         normalized.replace('\\', "/")
     };

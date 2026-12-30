@@ -455,6 +455,22 @@ fn proton_path_translation_helpers() {
     assert_eq!(load_order::to_proton_path("/home/alice/.local/share/Steam/mods/1"), r"Z:\home\alice\.local\share\Steam\mods\1");
     assert_eq!(load_order::to_proton_path(r"Z:\already\translated"), r"Z:\already\translated");
     assert_eq!(load_order::to_proton_path("mod/relative"), "mod/relative");
+
+    let fake_docs = Path::new("/home/alice/.local/share/Steam/steamapps/compatdata/3450310/pfx/drive_c/users/steamuser/Documents/Paradox Interactive/Europa Universalis V");
+    assert_eq!(
+        load_order::from_proton_path(r"Z:\home\alice\.local\share\Steam\steamapps\workshop\content\3450310\123", fake_docs),
+        Some(PathBuf::from("/home/alice/.local/share/Steam/steamapps/workshop/content/3450310/123"))
+    );
+    assert_eq!(
+        load_order::from_proton_path("Z:/home/alice/mods/one", fake_docs),
+        Some(PathBuf::from("/home/alice/mods/one"))
+    );
+    assert_eq!(
+        load_order::from_proton_path("C:/users/steamuser/Documents/Paradox Interactive/Europa Universalis V/mod/ai", fake_docs),
+        Some(PathBuf::from("/home/alice/.local/share/Steam/steamapps/compatdata/3450310/pfx/drive_c/users/steamuser/Documents/Paradox Interactive/Europa Universalis V/mod/ai"))
+    );
+    assert_eq!(load_order::from_proton_path("mod/local_one", fake_docs), None);
+
     #[cfg(windows)]
     {
         assert!(!load_order::is_proton_game(Path::new("/home/a/compatdata/3450310/pfx/drive_c/docs"), Some(Path::new("eu5.exe"))));
@@ -464,5 +480,37 @@ fn proton_path_translation_helpers() {
         assert!(load_order::is_proton_game(Path::new("/home/a/.local/share/Steam/steamapps/compatdata/3450310/pfx/drive_c/users/steamuser/Documents/Paradox Interactive/Europa Universalis V"), None));
         assert!(load_order::is_proton_game(Path::new("/home/a/.local/share/Paradox Interactive/CK3"), Some(Path::new("/games/ck3.exe"))));
         assert!(!load_order::is_proton_game(Path::new("/home/a/.local/share/Paradox Interactive/Crusader Kings III"), Some(Path::new("/games/binaries/ck3"))));
+
+        // End-to-end Proton scan test on Linux: `Z:\...`, `Z:/...`, `C:/...`, and `mod\...` must all resolve on disk!
+        let dir = temp("proton_scan");
+        let pfx_docs = dir.join("steamapps/compatdata/3450310/pfx/drive_c/users/steamuser/Documents/Paradox Interactive/Europa Universalis V");
+        let mod_dir = pfx_docs.join("mod");
+        let ws_dir = dir.join("steamapps/workshop/content/3450310");
+        write(ws_dir.join("999/descriptor.mod"), b"name=\"Proton Workshop\"\nversion=\"1.0\"\n");
+        write(mod_dir.join("local_c/common/a.txt"), b"x");
+        write(mod_dir.join("local_rel/common/a.txt"), b"x");
+        write(
+            mod_dir.join("local_c.mod"),
+            b"name=\"Proton C Drive\"\npath=\"C:/users/steamuser/Documents/Paradox Interactive/Europa Universalis V/mod/local_c\"\n",
+        );
+        write(mod_dir.join("local_rel.mod"), b"name=\"Backslash Rel\"\npath=\"mod\\local_rel\"\n");
+
+        let library = full_scan(&ScanTarget {
+            game: "eu5",
+            mod_dir: mod_dir.clone(),
+            workshop_dir: ws_dir.to_string_lossy().into_owned(),
+            steam_app_id: "3450310".into(),
+            app_data: dir.join("AntinomyModManager"),
+        });
+        for file in ["ugc_999.mod", "local_c.mod", "local_rel.mod"] {
+            let info = library.get(file).unwrap_or_else(|| panic!("{file} missing from scan"));
+            assert!(info.is_path_valid, "{file} should be valid on disk (content_folder={:?})", info.content_folder);
+        }
+        // Case-insensitive lookup works too
+        assert!(library.get("UGC_999.MOD").is_some());
+        // Workshop .mod uses forward slashes (`Z:/...`)
+        let ugc_text = fs::read_to_string(mod_dir.join("ugc_999.mod")).unwrap();
+        assert!(ugc_text.contains("path=\"Z:/"), "expected Z:/ forward-slash path in ugc_999.mod: {ugc_text}");
+        fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -43,6 +43,36 @@ pub fn to_proton_path(path: &str) -> String {
     }
 }
 
+/// Translates a Wine/Proton Windows path (`Z:\home\...`, `Z:/home/...`, `C:/users/...`, or any
+/// mapped `<letter>:` in `<pfx>/dosdevices/`) back to its host POSIX path on non-Windows.
+/// Returns `None` if `path` does not start with a Windows drive prefix (`X:\` or `X:/`).
+pub fn from_proton_path(path: &str, docs_dir: &Path) -> Option<PathBuf> {
+    let bytes = path.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || !matches!(bytes[2], b'\\' | b'/') {
+        return None;
+    }
+    let drive = (bytes[0] as char).to_ascii_lowercase();
+    let rest = path[3..].replace('\\', "/");
+    let rest = rest.trim_start_matches('/');
+
+    if drive == 'z' {
+        return Some(if rest.is_empty() { PathBuf::from("/") } else { PathBuf::from(format!("/{rest}")) });
+    }
+    if let Some(drive_c) = docs_dir.ancestors().find(|a| a.file_name().and_then(|n| n.to_str()) == Some("drive_c")) {
+        if drive == 'c' {
+            return Some(if rest.is_empty() { drive_c.to_path_buf() } else { drive_c.join(rest) });
+        }
+        if let Some(pfx) = drive_c.parent() {
+            let link = pfx.join("dosdevices").join(format!("{drive}:"));
+            if link.exists() {
+                let base = std::fs::canonicalize(&link).unwrap_or(link);
+                return Some(if rest.is_empty() { base } else { base.join(rest) });
+            }
+        }
+    }
+    None
+}
+
 /// Writes the enabled mods into the game's load order file, keeping everything else in it.
 /// Returns the message to show.
 pub fn apply(game: &Game, data_path: &str, enabled: &[String], library: &Library) -> Result<String, String> {
