@@ -111,10 +111,22 @@ fn the_workshop_folder_is_kept_while_its_drive_is_away() {
 
 #[test]
 fn games_and_arguments_match_the_first_version() {
+    use antinomy::games::LoadOrderFormat;
     let rust: Value = GAMES
         .iter()
-        .map(|g| json!([g.id, g.code, g.name, g.steam_app_id, g.uses_content_load, format!("#{:06x}", g.accent)]))
+        .map(|g| {
+            json!([
+                g.id,
+                g.code,
+                g.name,
+                g.steam_app_id,
+                g.load_order != LoadOrderFormat::DlcLoad,
+                format!("#{:06x}", g.accent)
+            ])
+        })
         .collect();
+    assert_eq!(antinomy::games::game("eu5").load_order, LoadOrderFormat::Eu5Playsets);
+    assert_eq!(antinomy::games::game("vic3").load_order, LoadOrderFormat::ContentLoad);
     let lines = ["-a  'b c' d\\ e", "\"x \\\" y\" \"C:\\\\Games\\n\"", "''", "open \"quote", "end\\", "a\tb#c", "--k=\"v w\"z"];
     let words: Value = lines.iter().map(|l| json!(shell_split(l))).collect();
     let dir = temp("detect");
@@ -273,10 +285,16 @@ fn first_start_and_sharing_match_the_first_version() {
 /// Workshop linking, missing `.mod` files, and the load order file of every game.
 #[test]
 fn scans_and_load_orders_match_the_first_version() {
+    use antinomy::games::LoadOrderFormat;
     for g in &GAMES {
+        // EU5's in-game mod manager reads `playsets.json` instead of `content_load.json` (which the
+        // old Python snapshot tested); EU5 is covered by `eu5_playsets_json_read_write_preserves_dlc_and_other_playsets`.
+        if g.load_order == LoadOrderFormat::Eu5Playsets {
+            continue;
+        }
         for existing in [None, Some(r#"{"zz":1,"disabled_dlcs":["dlc/ü.dlc"],"disabledDLC":["x"],"enabledMods":[],"enabled_mods":["mod/old.mod"]}"#), Some("not json")] {
             let (dir, rust, first) = pair(&format!("order_{}_{}", g.id, existing.map_or(0, str::len)), |d| {
-                let file = if g.uses_content_load { "data/content_load.json" } else { "data/dlc_load.json" };
+                let file = if g.load_order == LoadOrderFormat::ContentLoad { "data/content_load.json" } else { "data/dlc_load.json" };
                 if let Some(text) = existing {
                     write(d.join(file), text.as_bytes());
                 }
@@ -319,7 +337,7 @@ fn scans_and_load_orders_match_the_first_version() {
             // This version doesn't write these for a scan
             let _ = fs::remove_dir_all(first.join("AntinomyModManager"));
             #[cfg(not(windows))]
-            if g.uses_content_load {
+            if g.load_order == LoadOrderFormat::ContentLoad {
                 // On Linux, `content_load.json` holds POSIX paths instead of Windows backslash paths.
                 let ours: Value = serde_json::from_str(&fs::read_to_string(rust.join("data/content_load.json")).unwrap()).unwrap();
                 let theirs: Value = serde_json::from_str(&fs::read_to_string(first.join("data/content_load.json")).unwrap()).unwrap();
@@ -337,6 +355,99 @@ fn scans_and_load_orders_match_the_first_version() {
             fs::remove_dir_all(dir).unwrap();
         }
     }
+}
+
+#[test]
+fn eu5_playsets_json_read_write_preserves_dlc_and_other_playsets() {
+    let dir = temp("eu5_playsets");
+    let data = dir.join("data");
+    let mod_dir = data.join("mod");
+    let ws_dir = dir.join("steamapps").join("workshop").join("content").join("3450310");
+    write(mod_dir.join("local_ai/.metadata/metadata.json"), br#"{"name":"Local AI","version":"1.0"}"#);
+    write(ws_dir.join("3601047146/.metadata/metadata.json"), br#"{"name":"Workshop Mod","version":"1.0"}"#);
+
+    let g = antinomy::games::game("eu5");
+    assert_eq!(antinomy::config::load_order_name(g), "playsets.json");
+
+    // Seed an existing EU5 playsets.json with two in-game playsets and DLC settings
+    let seed = json!({
+        "file_version": "1.0.0",
+        "playsets": [
+            {
+                "name": "Initial playset",
+                "isAutomaticallySorted": false,
+                "orderedListMods": [
+                    { "path": format!("{}/", ws_dir.join("3601047146").to_string_lossy().replace('\\', "/")), "isEnabled": true }
+                ],
+                "DLC": [{ "paradoxAppId": "d000_shared", "isEnabled": true }]
+            },
+            {
+                "name": "we love beta",
+                "isActive": true,
+                "isAutomaticallySorted": false,
+                "orderedListMods": [
+                    { "path": format!("{}/", ws_dir.join("3601047146").to_string_lossy().replace('\\', "/")), "isEnabled": true },
+                    { "path": format!("{}/", mod_dir.join("local_ai").to_string_lossy().replace('\\', "/")), "isEnabled": false }
+                ],
+                "DLC": [
+                    { "paradoxAppId": "d000_shared", "isEnabled": true },
+                    { "paradoxAppId": "d017_sacred_sites_pack", "isEnabled": false }
+                ]
+            }
+        ]
+    });
+    let eu5_file = data.join("playsets.json");
+    write(eu5_file.clone(), serde_json::to_string_pretty(&seed).unwrap().as_bytes());
+
+    // First-run import reads active EU5 playset and respects isEnabled
+    let app_playsets_file = dir.join("AntinomyModManager").join("playsets.json");
+    let imported = Playsets::load(&app_playsets_file, "eu5", Some(&eu5_file));
+    assert_eq!(imported.enabled(), vec!["ugc_3601047146.mod"]);
+
+    // Scan and apply an Antinomy playset named "Campaign"
+    let library = full_scan(&ScanTarget {
+        game: "eu5",
+        mod_dir: mod_dir.clone(),
+        workshop_dir: ws_dir.to_string_lossy().into_owned(),
+        steam_app_id: "3450310".into(),
+        app_data: dir.join("AntinomyModManager"),
+    });
+    let enabled = vec!["ugc_3601047146.mod".to_owned(), "local_ai.mod".to_owned()];
+    let msg = load_order::apply_named(g, &data.to_string_lossy(), Some("Campaign"), &enabled, &library).unwrap();
+    assert_eq!(msg, "Successfully wrote 2 enabled mods to playsets.json");
+
+    let written: Value = serde_json::from_str(&fs::read_to_string(&eu5_file).unwrap()).unwrap();
+    assert_eq!(written["file_version"], "1.0.0");
+    let sets = written["playsets"].as_array().unwrap();
+    assert_eq!(sets.len(), 3);
+    // Previous playsets stay intact with isActive cleared
+    assert!(sets[0].get("isActive").is_none());
+    assert!(sets[1].get("isActive").is_none());
+    assert_eq!(sets[1]["name"], "we love beta");
+    // New "Campaign" playset is active, inherits DLC from previously active playset, uses forward slashes + trailing /
+    assert_eq!(sets[2]["name"], "Campaign");
+    assert_eq!(sets[2]["isActive"], true);
+    assert_eq!(sets[2]["isAutomaticallySorted"], false);
+    assert_eq!(sets[2]["DLC"], seed["playsets"][1]["DLC"]);
+    let mods = sets[2]["orderedListMods"].as_array().unwrap();
+    assert_eq!(mods.len(), 2);
+    for m in mods {
+        let p = m["path"].as_str().unwrap();
+        assert!(p.ends_with('/') && !p.contains('\\'), "expected forward-slash trailing-/ EU5 path: {p}");
+        assert_eq!(m["isEnabled"], true);
+    }
+
+    // Re-applying same playset name updates in place without duplicating
+    let msg2 = load_order::apply_named(g, &data.to_string_lossy(), Some("Campaign"), &enabled[..1], &library).unwrap();
+    assert_eq!(msg2, "Successfully wrote 1 enabled mods to playsets.json");
+    let updated: Value = serde_json::from_str(&fs::read_to_string(&eu5_file).unwrap()).unwrap();
+    assert_eq!(updated["playsets"].as_array().unwrap().len(), 3);
+    assert_eq!(updated["playsets"][2]["orderedListMods"].as_array().unwrap().len(), 1);
+    assert_eq!(updated["playsets"][2]["DLC"], seed["playsets"][1]["DLC"]);
+
+    // Proton EU5 path helper formats with forward slashes and trailing /
+    assert_eq!(load_order::eu5_mod_path(r"Z:\home\alice\mods\one"), "Z:/home/alice/mods/one/");
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

@@ -14,6 +14,17 @@ use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_R
 
 use crate::paths::{join, normpath};
 
+/// Which load-order file a game reads for enabled mods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadOrderFormat {
+    /// `dlc_load.json` (CK3, HOI4, EU4).
+    DlcLoad,
+    /// `content_load.json` (Victoria 3).
+    ContentLoad,
+    /// In-game `playsets.json` (Europa Universalis V).
+    Eu5Playsets,
+}
+
 pub struct Game {
     pub id: &'static str,
     pub code: &'static str,
@@ -24,8 +35,8 @@ pub struct Game {
     pub exe_subpaths: &'static [&'static str],
     pub steam_folders: &'static [&'static str],
     pub accent: u32,
-    /// Victoria 3 and EU5 read `content_load.json` instead of `dlc_load.json`.
-    pub uses_content_load: bool,
+    /// Which load-order file this game reads.
+    pub load_order: LoadOrderFormat,
 }
 
 pub const DEFAULT_CATEGORY: &str = "https://www.loverslab.com/files/category/263-crusader-kings-3/";
@@ -40,7 +51,7 @@ pub static GAMES: [Game; 5] = [
         exe_subpaths: &["binaries\\ck3.exe", "ck3.exe"],
         steam_folders: &["Crusader Kings III", "Crusader Kings 3"],
         accent: 0x1f6aa5,
-        uses_content_load: false,
+        load_order: LoadOrderFormat::DlcLoad,
     },
     Game {
         id: "eu5",
@@ -51,7 +62,7 @@ pub static GAMES: [Game; 5] = [
         exe_subpaths: &["binaries\\eu5.exe", "eu5.exe", "binaries\\caesar.exe", "caesar.exe"],
         steam_folders: &["Europa Universalis V", "Project Caesar", "Europa Universalis 5"],
         accent: 0xd35400,
-        uses_content_load: true,
+        load_order: LoadOrderFormat::Eu5Playsets,
     },
     Game {
         id: "vic3",
@@ -62,7 +73,7 @@ pub static GAMES: [Game; 5] = [
         exe_subpaths: &["binaries\\victoria3.exe", "victoria3.exe", "binaries\\vic3.exe", "vic3.exe"],
         steam_folders: &["Victoria 3", "Victoria III"],
         accent: 0x8e44ad,
-        uses_content_load: true,
+        load_order: LoadOrderFormat::ContentLoad,
     },
     Game {
         id: "hoi4",
@@ -73,7 +84,7 @@ pub static GAMES: [Game; 5] = [
         exe_subpaths: &["hoi4.exe", "binaries\\hoi4.exe"],
         steam_folders: &["Hearts of Iron IV", "Hearts of Iron 4"],
         accent: 0x27ae60,
-        uses_content_load: false,
+        load_order: LoadOrderFormat::DlcLoad,
     },
     Game {
         id: "eu4",
@@ -84,7 +95,7 @@ pub static GAMES: [Game; 5] = [
         exe_subpaths: &["eu4.exe", "binaries\\eu4.exe"],
         steam_folders: &["Europa Universalis IV", "Europa Universalis 4"],
         accent: 0xf39c12,
-        uses_content_load: false,
+        load_order: LoadOrderFormat::DlcLoad,
     },
 ];
 

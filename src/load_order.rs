@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use serde_json::{json, Map, Value};
 
 use crate::config::load_order_name;
-use crate::games::Game;
+use crate::games::{Game, LoadOrderFormat};
 use crate::paths::{abspath, join, normpath, without_extension};
 use crate::pyjson::{self, dumps, Layout};
 use crate::scan::{parse_mod_file, Library};
@@ -46,6 +46,18 @@ pub fn to_proton_path(path: &str) -> String {
 /// Writes the enabled mods into the game's load order file, keeping everything else in it.
 /// Returns the message to show.
 pub fn apply(game: &Game, data_path: &str, enabled: &[String], library: &Library) -> Result<String, String> {
+    apply_named(game, data_path, None, enabled, library)
+}
+
+/// Like [`apply`], using `playset_name` as the active playset name for games whose
+/// in-game mod manager tracks named playsets (EU5's `playsets.json`).
+pub fn apply_named(
+    game: &Game,
+    data_path: &str,
+    playset_name: Option<&str>,
+    enabled: &[String],
+    library: &Library,
+) -> Result<String, String> {
     if data_path.is_empty() {
         return Err("Game data path is not configured.".to_owned());
     }
@@ -54,23 +66,95 @@ pub fn apply(game: &Game, data_path: &str, enabled: &[String], library: &Library
     // A file the game itself couldn't read is started over
     let mut data = pyjson::read_object(&file).ok().flatten();
 
-    let (count, text) = if game.uses_content_load {
-        let data = data.get_or_insert_with(|| object(&["enabledMods", "disabledDLC", "enabledUGC"]));
-        let folders = content_folders(data_path, enabled, library);
-        let count = folders.len();
-        data.insert("enabledMods".into(), folders.iter().map(|f| json!({ "path": f })).collect());
-        for key in ["disabledDLC", "enabledUGC"] {
-            data.entry(key).or_insert(json!([]));
+    let (count, text) = match game.load_order {
+        LoadOrderFormat::ContentLoad => {
+            let data = data.get_or_insert_with(|| object(&["enabledMods", "disabledDLC", "enabledUGC"]));
+            let folders = content_folders(data_path, enabled, library);
+            let count = folders.len();
+            data.insert("enabledMods".into(), folders.iter().map(|f| json!({ "path": f })).collect());
+            for key in ["disabledDLC", "enabledUGC"] {
+                data.entry(key).or_insert(json!([]));
+            }
+            (count, dumps(&Value::Object(std::mem::take(data)), Layout::Indent(2), true))
         }
-        (count, dumps(&Value::Object(std::mem::take(data)), Layout::Indent(2), true))
-    } else {
-        let data = data.get_or_insert_with(|| object(&["disabled_dlcs"]));
-        data.insert("enabled_mods".into(), enabled.iter().map(|f| json!(format!("mod/{f}"))).collect());
-        data.entry("disabled_dlcs").or_insert(json!([]));
-        (enabled.len(), dumps(&Value::Object(std::mem::take(data)), Layout::Compact, true))
+        LoadOrderFormat::Eu5Playsets => {
+            let data = data.get_or_insert_with(Map::new);
+            let folders = content_folders(data_path, enabled, library);
+            let count = folders.len();
+            let active_name = playset_name.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("Default");
+            update_eu5_playsets(data, active_name, &folders);
+            (count, dumps(&Value::Object(std::mem::take(data)), Layout::Indent(2), false))
+        }
+        LoadOrderFormat::DlcLoad => {
+            let data = data.get_or_insert_with(|| object(&["disabled_dlcs"]));
+            data.insert("enabled_mods".into(), enabled.iter().map(|f| json!(format!("mod/{f}"))).collect());
+            data.entry("disabled_dlcs").or_insert(json!([]));
+            (enabled.len(), dumps(&Value::Object(std::mem::take(data)), Layout::Compact, true))
+        }
     };
     pyjson::write_text(&file, &text).map_err(|e| format!("Failed to write {name}: {e}"))?;
     Ok(format!("Successfully wrote {count} enabled mods to {name}"))
+}
+
+/// Formats a mod folder path for EU5's `playsets.json`: forward slashes with a trailing `/`.
+pub fn eu5_mod_path(path: &str) -> String {
+    let slash = path.replace('\\', "/");
+    let trimmed = slash.trim_end_matches('/');
+    format!("{trimmed}/")
+}
+
+fn update_eu5_playsets(data: &mut Map<String, Value>, active_name: &str, folders: &[String]) {
+    data.entry("file_version".to_owned()).or_insert_with(|| json!("1.0.0"));
+    let mut sets = match data.remove("playsets") {
+        Some(Value::Array(items)) => items,
+        _ => Vec::new(),
+    };
+
+    // Preserve DLC toggles from the matching playset, or the previously active playset, or the first playset with DLC.
+    let preserved_dlc = sets
+        .iter()
+        .find(|p| p.get("name").and_then(Value::as_str) == Some(active_name))
+        .and_then(|p| p.get("DLC").filter(|v| v.is_array()).cloned())
+        .or_else(|| {
+            sets.iter()
+                .find(|p| p.get("isActive").and_then(Value::as_bool) == Some(true))
+                .and_then(|p| p.get("DLC").filter(|v| v.is_array()).cloned())
+        })
+        .or_else(|| sets.iter().find_map(|p| p.get("DLC").filter(|v| v.is_array()).cloned()))
+        .unwrap_or_else(|| json!([]));
+
+    for entry in &mut sets {
+        if let Some(obj) = entry.as_object_mut() {
+            obj.remove("isActive");
+        }
+    }
+
+    let ordered_mods: Value = folders
+        .iter()
+        .map(|f| json!({ "path": eu5_mod_path(f), "isEnabled": true }))
+        .collect();
+
+    if let Some(existing) = sets
+        .iter_mut()
+        .find_map(|p| p.as_object_mut().filter(|o| o.get("name").and_then(Value::as_str) == Some(active_name)))
+    {
+        existing.insert("isActive".into(), json!(true));
+        existing.insert("isAutomaticallySorted".into(), json!(false));
+        existing.insert("orderedListMods".into(), ordered_mods);
+        if !existing.get("DLC").is_some_and(Value::is_array) {
+            existing.insert("DLC".into(), preserved_dlc);
+        }
+    } else {
+        sets.push(json!({
+            "name": active_name,
+            "isActive": true,
+            "isAutomaticallySorted": false,
+            "orderedListMods": ordered_mods,
+            "DLC": preserved_dlc,
+        }));
+    }
+
+    data.insert("playsets".into(), Value::Array(sets));
 }
 
 fn object(empty_lists: &[&str]) -> Map<String, Value> {
@@ -97,6 +181,15 @@ fn content_folders(data_path: &str, enabled: &[String], library: &Library) -> Ve
         .collect()
 }
 
+/// Sets Steam's AppID environment variables so games that don't ship `steam_appid.txt`
+/// (such as Victoria 3 and EU5) still attach to the running Steam client for playtime,
+/// friends status, achievements, and cloud sync without opening Paradox Launcher.
+fn apply_steam_env(cmd: &mut Command, game: &Game) {
+    if !game.steam_app_id.is_empty() && game.steam_app_id.bytes().all(|b| b.is_ascii_digit()) {
+        cmd.env("SteamAppId", game.steam_app_id).env("SteamGameId", game.steam_app_id);
+    }
+}
+
 /// Starts the game on its own, so it keeps running if this app closes. Returns the message to show.
 #[cfg(windows)]
 pub fn launch(game: &Game, binary: &str, args: &[String]) -> Result<String, String> {
@@ -108,15 +201,15 @@ pub fn launch(game: &Game, binary: &str, args: &[String]) -> Result<String, Stri
     if !binary.is_file() {
         return Err(format!("Game binary not found at: {}", binary.display()));
     }
-    let child = Command::new(&binary)
-        .args(args)
+    let mut cmd = Command::new(&binary);
+    cmd.args(args)
         .current_dir(binary.parent().unwrap_or(Path::new(".")))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(DETACHED_PROCESS)
-        .spawn()
-        .map_err(|e| format!("Failed to execute game binary: {e}"))?;
+        .creation_flags(DETACHED_PROCESS);
+    apply_steam_env(&mut cmd, game);
+    let child = cmd.spawn().map_err(|e| format!("Failed to execute game binary: {e}"))?;
     let shown = if args.is_empty() { String::new() } else { format!(" [{}]", args.join(" ")) };
     Ok(format!("{} launched{shown}! (PID: {})", game.name, child.id()))
 }
@@ -160,13 +253,13 @@ pub fn launch(game: &Game, binary: &str, args: &[String]) -> Result<String, Stri
             Err(e) => return Err(format!("Failed to launch {} via Steam: {e}", game.name)),
         }
     }
-    let child = Command::new(&binary)
-        .args(args)
+    let mut cmd = Command::new(&binary);
+    cmd.args(args)
         .current_dir(binary.parent().unwrap_or(Path::new(".")))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("Failed to execute game binary: {e}"))?;
+        .stderr(Stdio::null());
+    apply_steam_env(&mut cmd, game);
+    let child = cmd.spawn().map_err(|e| format!("Failed to execute game binary: {e}"))?;
     Ok(format!("{} launched{shown}! (PID: {})", game.name, child.id()))
 }

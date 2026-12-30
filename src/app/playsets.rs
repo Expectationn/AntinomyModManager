@@ -360,7 +360,8 @@ impl State {
             let message = format!("The {} program was not found:\n{binary}\n\nSet it in the Settings tab.", game.name);
             return self.message(app, "Game Not Found", &message, true);
         }
-        let result = load_order::apply(game, &paths.data, &self.editor.playsets.enabled(), &self.library)
+        let active = self.editor.playsets.active().to_owned();
+        let result = load_order::apply_named(game, &paths.data, Some(&active), &self.editor.playsets.enabled(), &self.library)
             .and_then(|_| load_order::launch(game, &binary, &self.config.launch_arguments()));
         match result {
             Ok(text) => self.set_status(app, &text, false),

@@ -366,32 +366,49 @@ fn whole_number(v: &Value) -> Option<i64> {
     }
 }
 
-/// The mods a game's `dlc_load.json` or `content_load.json` currently enables.
+/// The mods a game's `dlc_load.json`, `content_load.json`, or EU5 `playsets.json` currently enables.
 fn enabled_in_game(file: &Path) -> Vec<Entry> {
     let Ok(Some(data)) = pyjson::read_object(file) else { return Vec::new() };
     if let Some(mods) = data.get("enabled_mods") {
         let refs = mods.as_array().into_iter().flatten().filter_map(Value::as_str);
         return refs.map(basename).filter(|f| !f.is_empty()).map(|f| new_entry(f, true)).collect();
     }
+    if let Some(sets) = data.get("playsets").and_then(Value::as_array) {
+        let active = sets
+            .iter()
+            .find(|p| p.get("isActive").and_then(Value::as_bool) == Some(true))
+            .or_else(|| sets.first());
+        let mods = active
+            .and_then(|p| p.get("orderedListMods"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten();
+        return mods
+            .filter(|m| m.get("isEnabled").and_then(Value::as_bool) != Some(false))
+            .filter_map(|m| folder_path_to_entry(text_or_empty(&m["path"])))
+            .collect();
+    }
     let folders = data.get("enabledMods").and_then(Value::as_array).into_iter().flatten();
     folders
         .map(|m| if m.is_object() { text_or_empty(&m["path"]) } else { text_or_empty(m) })
-        .filter_map(|path| {
-            let path = path.trim_end_matches(['/', '\\']);
-            let base = basename(path);
-            let from_workshop = path.to_lowercase().replace('\\', "/").contains("/workshop/content/");
-            let file = if path.is_empty() {
-                return None;
-            } else if from_workshop && !base.is_empty() && base.bytes().all(|b| b.is_ascii_digit()) {
-                format!("ugc_{base}.mod")
-            } else if base.to_lowercase().ends_with(".mod") {
-                base.to_owned()
-            } else {
-                format!("{base}.mod")
-            };
-            Some(new_entry(&file, true))
-        })
+        .filter_map(folder_path_to_entry)
         .collect()
+}
+
+fn folder_path_to_entry(path: String) -> Option<Entry> {
+    let path = path.trim_end_matches(['/', '\\']);
+    let base = basename(path);
+    let from_workshop = path.to_lowercase().replace('\\', "/").contains("/workshop/content/");
+    let file = if path.is_empty() {
+        return None;
+    } else if from_workshop && !base.is_empty() && base.bytes().all(|b| b.is_ascii_digit()) {
+        format!("ugc_{base}.mod")
+    } else if base.to_lowercase().ends_with(".mod") {
+        base.to_owned()
+    } else {
+        format!("{base}.mod")
+    };
+    Some(new_entry(&file, true))
 }
 
 /// Replaces `playsets.json`, keeping the previous version as `playsets.json.bak`.

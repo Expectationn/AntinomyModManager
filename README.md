@@ -1,6 +1,6 @@
 # Antinomy Mod Manager
 
-A launcher bringing streamlined mod downloading and installing from third-party websites and a set of mod tools to aid mod creators during development. The app has zero telemetry, any communication happens only between the client and mod hosting websites.
+A launcher bringing streamlined mod downloading and installing from third-party websites and a set of mod tools to aid mod creators during development. The app has zero telemetry, any communication happens only between the client and mod hosting websites, apart from an optional update check on GitHub.
 
 > **Disclaimer:** Antinomy Mod Manager is an unofficial, fan-made project. It is not affiliated with or endorsed by Paradox Interactive, Valve, Nexus Mods, ModDB, LoversLab, MEGA or any other website it works with. All names and trademarks belong to their respective owners.
 

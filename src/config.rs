@@ -279,7 +279,7 @@ impl Config {
         Some(folder)
     }
 
-    /// `content_load.json` or `dlc_load.json`, whichever this game reads.
+    /// `playsets.json`, `content_load.json`, or `dlc_load.json`, whichever this game reads.
     pub fn load_order_file(&self) -> Option<PathBuf> {
         let data = self.paths().data;
         (!data.is_empty()).then(|| PathBuf::from(join(&data, load_order_name(self.game()))))
@@ -291,7 +291,11 @@ impl Config {
 }
 
 pub fn load_order_name(game: &Game) -> &'static str {
-    if game.uses_content_load { "content_load.json" } else { "dlc_load.json" }
+    match game.load_order {
+        games::LoadOrderFormat::DlcLoad => "dlc_load.json",
+        games::LoadOrderFormat::ContentLoad => "content_load.json",
+        games::LoadOrderFormat::Eu5Playsets => "playsets.json",
+    }
 }
 
 /// Whether the drive or network share that a folder is on is connected.

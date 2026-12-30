@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use windows::core::{Interface, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SHARING_VIOLATION};
+use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ};
 use windows::Win32::System::Registry::{RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ};
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLGP_RAWPATH};
@@ -202,11 +203,52 @@ fn register(place: &Place, size: u32) -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Expands Windows 8.3 short path components (such as `RUNNER~1`) to their long names.
+/// If the target itself no longer exists, expands its deepest existing ancestor.
+fn long_path(path: &Path) -> PathBuf {
+    let expand = |p: &Path| -> Option<PathBuf> {
+        let wide = HSTRING::from(p);
+        let len = unsafe { GetLongPathNameW(&wide, None) };
+        if len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        let written = unsafe { GetLongPathNameW(&wide, Some(&mut buf)) };
+        if written == 0 || written as usize >= buf.len() {
+            return None;
+        }
+        Some(PathBuf::from(String::from_utf16_lossy(&buf[..written as usize])))
+    };
+    if let Some(full) = expand(path) {
+        return full;
+    }
+    let mut tail = Vec::new();
+    let mut cur = path;
+    while let Some(name) = cur.file_name() {
+        tail.push(name.to_os_string());
+        let Some(parent) = cur.parent() else { break };
+        if let Some(mut base) = expand(parent) {
+            for part in tail.into_iter().rev() {
+                base.push(part);
+            }
+            return base;
+        }
+        cur = parent;
+    }
+    path.to_path_buf()
+}
+
+/// Whether two Windows paths refer to the same location, ignoring case and 8.3 short names.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    long_path(a).as_os_str().eq_ignore_ascii_case(long_path(b).as_os_str())
+}
+
 /// Removes the app. Files in its folder that it didn't put there stay.
 pub fn uninstall(place: &Place) -> Result<(), String> {
     if is_running(place) {
         return Err(RUNNING.to_owned());
     }
+    let app = long_path(&place.app());
     let mut left = Vec::new();
     for name in FILES {
         let file = place.folder.join(name);
@@ -230,7 +272,7 @@ pub fn uninstall(place: &Place) -> Result<(), String> {
     let _ = fs::remove_dir(place.folder.join("tools"));
     let _ = fs::remove_dir(&place.folder);
     for file in place.shortcuts() {
-        if opens(&file).is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(place.app().as_os_str())) {
+        if opens(&file).is_some_and(|p| same_path(&p, &app)) {
             let _ = fs::remove_file(file);
         }
     }

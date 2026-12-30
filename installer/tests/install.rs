@@ -5,7 +5,7 @@ use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::process::Command;
 
-use antinomy_setup::{install, is_running, opens, uninstall, wait_until_closed, Place, APP, FILES, NAME};
+use antinomy_setup::{install, is_running, opens, same_path, uninstall, wait_until_closed, Place, APP, FILES, NAME};
 
 fn place(name: &str) -> (PathBuf, Place) {
     let root = std::env::temp_dir().join(format!("antinomy setup {name} {}", std::process::id()));
@@ -72,7 +72,7 @@ fn shortcuts_of_other_programs() {
     // Takes over a shortcut to the older app, without being asked for one
     install(&place, &payload("new", &FILES), false).unwrap();
     let desktop = place.desktop.join(format!("{NAME}.lnk"));
-    assert_eq!(opens(&desktop), Some(place.app()));
+    assert!(opens(&desktop).is_some_and(|p| same_path(&p, &place.app())));
     // Removing the older one leaves it
     uninstall(&older).unwrap();
     assert!(desktop.is_file());

@@ -24,6 +24,7 @@ struct Job {
     file: PathBuf,
     text: String,
     game: &'static Game,
+    playset: String,
     data_path: String,
     enabled: Vec<String>,
     library: Arc<Library>,
@@ -90,7 +91,7 @@ fn write(job: &Job) -> Result<(), String> {
     if job.data_path.is_empty() {
         return Ok(());
     }
-    load_order::apply(job.game, &job.data_path, &job.enabled, &job.library).map(|_| ())
+    load_order::apply_named(job.game, &job.data_path, Some(&job.playset), &job.enabled, &job.library).map(|_| ())
 }
 
 #[cfg(windows)]
@@ -153,6 +154,7 @@ impl State {
             file: playsets.file.clone(),
             text: playsets.text(),
             game: self.config.game(),
+            playset,
             data_path: self.config.paths().data,
             enabled: mods.iter().filter(|m| is_enabled(m)).map(|m| filename(m).to_owned()).collect(),
             library: self.library.clone(),
