@@ -4,6 +4,8 @@ A launcher bringing streamlined mod downloading and installing from third-party 
 
 > **Disclaimer:** Antinomy Mod Manager is an unofficial, fan-made project. It is not affiliated with or endorsed by Paradox Interactive, Valve, Nexus Mods, ModDB, LoversLab, MEGA or any other website it works with. All names and trademarks belong to their respective owners.
 
+![Antinomy Mod Manager — Playsets view](docs/screenshots/playsets.jpg)
+
 ## Features
 
 **Supported games:** Crusader Kings III, Europa Universalis V, Victoria 3, Hearts of Iron IV and Europa Universalis IV, on Windows and Linux.
