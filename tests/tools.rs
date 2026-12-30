@@ -122,9 +122,29 @@ fn finds_the_games_files() {
     write(side.join("none/x.txt"), b"");
     let ours: Vec<String> = cases
         .iter()
-        .map(|c| conflicts::game_files(&side.join(c).to_string_lossy()).map(|p| p.display().to_string()).unwrap_or_default())
+        .map(|c| {
+            let found = conflicts::game_files(&side.join(c).to_string_lossy()).map(|p| p.display().to_string()).unwrap_or_default();
+            #[cfg(windows)]
+            {
+                found
+            }
+            #[cfg(not(windows))]
+            {
+                found.replace('/', "\\")
+            }
+        })
         .collect();
     let theirs = recorded("game_files", &side);
+    #[cfg(not(windows))]
+    let theirs = {
+        let mut t = theirs;
+        for item in t.as_array_mut().unwrap() {
+            if let Some(s) = item.as_str() {
+                *item = json!(s.replace('/', "\\"));
+            }
+        }
+        t
+    };
     assert_eq!(json!(ours), theirs);
     fs::remove_dir_all(side).unwrap();
 }
@@ -320,7 +340,17 @@ fn new_mods_are_the_same() {
         };
         let made = creator::create(&plan, &rust, game).unwrap();
         let theirs = recorded(&format!("new_mod_{game}{}", if starter { "_starter" } else { "" }), &first);
-        let short = |p: &PathBuf| p.strip_prefix(&rust).unwrap().display().to_string();
+        let short = |p: &PathBuf| {
+            let s = p.strip_prefix(&rust).unwrap().display().to_string();
+            #[cfg(windows)]
+            {
+                s
+            }
+            #[cfg(not(windows))]
+            {
+                s.replace('/', "\\")
+            }
+        };
         assert_eq!(json!([made.name, made.mod_file, short(&made.folder), short(&made.localization)]), theirs, "{game}");
         for f in &folders {
             assert!(made.folder.join(f).is_dir());
@@ -367,7 +397,11 @@ fn checks_and_fixes_are_the_same() {
     make_faulty(&first);
     let ours = checks(&rust);
     assert!(ours[0][1].as_array().unwrap()[..2].iter().chain([&ours[0][1][3]]).all(|g| !g.as_array().unwrap().is_empty()), "{ours:#}");
-    let here = |v: Value, side: &Path| v.to_string().replace(&side.display().to_string().replace('\\', "\\\\"), "<HERE>");
+    let here = |v: Value, side: &Path| {
+        v.to_string()
+            .replace(&side.display().to_string().replace(['/', '\\'], "\\\\"), "<HERE>")
+            .replace(&side.display().to_string(), "<HERE>")
+    };
     assert_eq!(here(ours, &rust), here(recorded("checks", &first), &first));
 
     // Placeholders for the missing texts, then the encodings

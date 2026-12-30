@@ -101,7 +101,7 @@ pub fn sync(items: &mut [Item]) {
             picture: Some(item.picture.clone()).filter(|p| !p.is_empty()),
         };
         let descriptor = read_text(&item.folder.join("descriptor.mod")).unwrap_or_default();
-        match write_descriptor(&item.mod_file, &mod_text(&item.id, &item.folder, &descriptor, details)) {
+        match write_descriptor(&item.mod_file, &mod_text(&item.id, &item.folder, &item.mod_file, &descriptor, details)) {
             Ok(()) => item.synced = true,
             Err(e) => eprintln!("Could not create {}: {e}", item.mod_file.display()),
         }
@@ -118,7 +118,7 @@ pub fn regenerate(id: &str, folder: &Path, out: &Path, title: &str) -> std::io::
         supported_version: text_or_empty(&metadata["supported_game_version"]),
         picture: None,
     };
-    write_descriptor(out, &mod_text(id, folder, &read_text(&folder.join("descriptor.mod")).unwrap_or_default(), details))
+    write_descriptor(out, &mod_text(id, folder, out, &read_text(&folder.join("descriptor.mod")).unwrap_or_default(), details))
 }
 
 /// The Workshop id in a file name like `ugc_123.mod`.
@@ -155,7 +155,7 @@ struct Details {
 }
 
 /// A mod's own descriptor, completed and pointed at its Workshop folder.
-fn mod_text(id: &str, folder: &Path, descriptor: &str, details: Details) -> String {
+fn mod_text(id: &str, folder: &Path, out: &Path, descriptor: &str, details: Details) -> String {
     let Details { name, version, supported_version, picture } = details;
     let more = [("version", &version), ("supported_version", &supported_version)];
     let more = more.into_iter().filter(|(_, value)| !value.is_empty());
@@ -178,7 +178,12 @@ fn mod_text(id: &str, folder: &Path, descriptor: &str, details: Details) -> Stri
             }
         }
     }
-    let path = normpath(&folder.to_string_lossy()).replace('\\', "/");
+    let normalized = normpath(&folder.to_string_lossy());
+    let path = if crate::load_order::is_proton_game(out, None) {
+        crate::load_order::to_proton_path(&normalized)
+    } else {
+        normalized.replace('\\', "/")
+    };
     text = set_line(text, "path", &path);
     text = set_line(text, "remote_file_id", id);
     match picture.or_else(|| preview_in(folder)) {

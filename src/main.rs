@@ -1,5 +1,5 @@
 //! Antinomy Mod Manager: the app and its browser process.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
 mod bench;
@@ -12,7 +12,9 @@ use std::time::Instant;
 use antinomy::browser;
 use antinomy::lock;
 use slint::ComponentHandle;
+#[cfg(windows)]
 use windows::core::{w, HSTRING};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION};
 
 fn run_browser_process(args: &[String]) -> Result<(), String> {
@@ -22,6 +24,28 @@ fn run_browser_process(args: &[String]) -> Result<(), String> {
     let profile_dir = app::browser_dir("webview");
     std::fs::create_dir_all(&profile_dir).map_err(|e| e.to_string())?;
     browser::run(browser::Args { page_url, login_url, profile_dir })
+}
+
+/// Tells the user that another instance of the app is already running.
+fn show_already_running() {
+    let text = "Antinomy Mod Manager is already open.";
+    #[cfg(windows)]
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(text), w!("Antinomy Mod Manager"), MB_ICONINFORMATION);
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("Antinomy Mod Manager: {text}");
+        let has_display = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+        if !cfg!(feature = "headless") && has_display {
+            let _ = rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Info)
+                .set_title("Antinomy Mod Manager")
+                .set_description(text)
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+        }
+    }
 }
 
 /// Adds crashes to `crash.log`.
@@ -61,8 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let folder = app::app_data_dir();
     let Some(_only_copy) = lock::take(&folder)? else {
-        let text = "Antinomy Mod Manager is already open.";
-        unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Antinomy Mod Manager"), MB_ICONINFORMATION) };
+        show_already_running();
         return Ok(());
     };
     let app = app::open(None)?;

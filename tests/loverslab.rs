@@ -7,7 +7,6 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -22,7 +21,7 @@ use antinomy::scan::{scan_mod_directory, TrackedMods};
 use regex::Regex;
 use serde_json::{json, Value};
 
-use common::{assert_same_files, copy_tree, recorded, repo, temp, write};
+use common::{assert_same_files, copy_tree, pack_zip, recorded, temp, write};
 
 fn page(name: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(name)).unwrap()
@@ -178,8 +177,7 @@ fn zip_of(dir: &Path, name: &str, mods: &[(&str, &str, &str)]) -> std::path::Pat
         write(folder.join(sub).join("common/a.txt"), title.as_bytes());
     }
     let out = dir.join(format!("{name}.zip"));
-    let packed = Command::new(repo().join("tools/7z.exe")).current_dir(&folder).args(["a", "-tzip", "-r", "-bso0", "-bsp0"]).arg(&out).arg("*").status().unwrap();
-    assert!(packed.success());
+    pack_zip(&folder, &out);
     out
 }
 

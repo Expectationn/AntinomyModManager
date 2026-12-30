@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
-use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
+use sha2::{Digest, Sha256};
 
 use crate::steam;
 
@@ -25,6 +25,7 @@ pub struct Release {
     pub version: Version,
     /// Its page on GitHub, which says what is new.
     pub page: String,
+    asset_name: String,
     setup: String,
     size: u64,
     sha256: String,
@@ -118,30 +119,64 @@ fn newer(text: &str, current: &str, strict: bool) -> Result<Option<Release>, Str
         return Ok(None);
     }
     let name = name(found);
-    let file = format!("AntinomyModManager-Setup-{name}.exe");
-    let asset = all["assets"].as_array().into_iter().flatten().find(|a| a["name"] == file.as_str());
-    let asset = asset.ok_or_else(|| format!("Version {name} is out, but its setup program isn't there yet. Try again later."))?;
-    let setup = asset["browser_download_url"]
-        .as_str()
-        .filter(|u| !strict || u.starts_with(GITHUB_DOWNLOAD))
-        .ok_or_else(unclear)?
-        .to_owned();
     let page = all["html_url"]
         .as_str()
         .filter(|u| if strict { u.starts_with(GITHUB_REPO) } else { !u.is_empty() })
         .unwrap_or(GITHUB_LATEST_PAGE)
         .to_owned();
-    let sha256 = asset["digest"]
+
+    #[cfg(not(target_os = "linux"))]
+    let (asset_name, asset) = {
+        let file = format!("AntinomyModManager-Setup-{name}.exe");
+        let found_asset = all["assets"].as_array().into_iter().flatten().find(|a| a["name"] == file.as_str());
+        let asset = found_asset.ok_or_else(|| format!("Version {name} is out, but its setup program isn't there yet. Try again later."))?;
+        (file, asset)
+    };
+
+    #[cfg(target_os = "linux")]
+    let (asset_name, asset) = {
+        let candidates = [
+            format!("AntinomyModManager-{name}-linux-x86_64.tar.gz"),
+            format!("AntinomyModManager-{name}-x86_64.AppImage"),
+        ];
+        let assets = all["assets"].as_array().into_iter().flatten();
+        let found_asset = candidates.iter().find_map(|file| {
+            assets.clone().find(|a| a["name"] == file.as_str()).map(|a| (file.clone(), a))
+        });
+        found_asset.ok_or_else(|| format!("Version {name} is out, but its Linux package isn't there yet. Try again later."))?
+    };
+
+    let setup = asset["browser_download_url"]
         .as_str()
-        .and_then(|d| d.strip_prefix("sha256:"))
-        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        .filter(|u| !strict || u.starts_with(GITHUB_DOWNLOAD))
+        .ok_or_else(unclear)?
+        .to_owned();
+    let size = asset["size"].as_u64().filter(|s| (1..=LARGEST_SETUP).contains(s)).ok_or_else(unclear)?;
+    let raw_digest = asset["digest"].as_str().unwrap_or("");
+    let parsed_sha256 = raw_digest
+        .strip_prefix("sha256:")
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_lowercase);
+
+    #[cfg(not(target_os = "linux"))]
+    let sha256 = parsed_sha256.ok_or_else(unclear)?;
+
+    // Linux opens the GitHub release page rather than self-executing, so accept a valid release
+    // with .tar.gz/.AppImage even if the digest field is absent; still reject malformed digests.
+    #[cfg(target_os = "linux")]
+    let sha256 = if raw_digest.is_empty() {
+        String::new()
+    } else {
+        parsed_sha256.ok_or_else(unclear)?
+    };
+
     Ok(Some(Release {
         version: found,
         page,
+        asset_name,
         setup,
-        size: asset["size"].as_u64().filter(|s| (1..=LARGEST_SETUP).contains(s)).ok_or_else(unclear)?,
-        // Without it nobody could tell whether the download is whole
-        sha256: sha256.ok_or_else(unclear)?.to_lowercase(),
+        size,
+        sha256,
         https_only: strict,
     }))
 }
@@ -173,23 +208,30 @@ pub fn download(release: &Release, app_data: &Path, go_on: &dyn Fn(f32) -> bool)
             Err(_) => return Err("The download was interrupted. Check your internet connection and try again.".to_owned()),
         }
     }
+    if release.sha256.is_empty() {
+        return Err("The downloaded file has no SHA-256 checksum, so it was not used. Try again.".to_owned());
+    }
     if sha256(&data)? != release.sha256 {
         return Err("The downloaded file is damaged, so it was not used. Try again.".to_owned());
     }
     let folder = folder(app_data);
-    let file = folder.join(format!("AntinomyModManager-Setup-{}.exe", release.name()));
+    let file = folder.join(&release.asset_name);
     fs::create_dir_all(&folder).and_then(|()| fs::write(&file, data)).map_err(|e| format!("{} could not be saved: {e}", file.display()))?;
     Ok(Some(file))
 }
 
 fn sha256(data: &[u8]) -> Result<String, String> {
-    let mut hash = [0u8; 32];
-    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash) }.ok().map_err(|e| e.message())?;
+    let hash = Sha256::digest(data);
     Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn setup_version(file_name: &str) -> Option<Version> {
-    file_name.strip_prefix("AntinomyModManager-Setup-")?.strip_suffix(".exe").and_then(version)
+    file_name
+        .strip_prefix("AntinomyModManager-Setup-")
+        .and_then(|s| s.strip_suffix(".exe"))
+        .or_else(|| file_name.strip_prefix("AntinomyModManager-").and_then(|s| s.strip_suffix("-linux-x86_64.tar.gz")))
+        .or_else(|| file_name.strip_prefix("AntinomyModManager-").and_then(|s| s.strip_suffix("-x86_64.AppImage")))
+        .and_then(version)
 }
 
 /// Deletes setup programs for `current` or older (and stale `.tmp` files), preserving any newer

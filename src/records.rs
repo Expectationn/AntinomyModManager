@@ -11,8 +11,6 @@ use std::time::UNIX_EPOCH;
 
 use regex::{Captures, Regex};
 use serde_json::{json, Map, Value};
-use windows::Win32::Foundation::FILETIME;
-use windows::Win32::System::Time::FileTimeToSystemTime;
 
 use crate::category::{re, Card};
 use crate::install::{is_in, set_aside, utc_now, Installed};
@@ -575,11 +573,7 @@ pub fn forget(app_data: &Path, game: &str, mod_file: &str, folder: &str) -> Resu
 
 fn modified(path: &Path) -> Option<String> {
     let since = fs::metadata(path).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let ticks = (since + 11_644_473_600) * 10_000_000;
-    let mut t = Default::default();
-    let time = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
-    unsafe { FileTimeToSystemTime(&time, &mut t).ok()? };
-    Some(format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond))
+    Some(crate::install::format_utc(since))
 }
 
 fn numbers(version: &str) -> Vec<u128> {

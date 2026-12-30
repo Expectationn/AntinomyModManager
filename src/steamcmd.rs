@@ -2,15 +2,45 @@
 
 use std::fs;
 use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use crate::{archive, steam};
+#[cfg(windows)]
+use crate::archive;
+use crate::steam;
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[cfg(not(windows))]
+const STEAMCMD_LINUX_URL: &str = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz";
+
+fn kill_process(pid: u32) {
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    #[cfg(unix)]
+    {
+        // SteamCMD runs in its own process group (`process_group(0)`), so killing -pid ends it and all children.
+        if let Ok(pgid) = libc::pid_t::try_from(pid) {
+            if pgid > 0 {
+                unsafe {
+                    libc::kill(-pgid, libc::SIGKILL);
+                }
+            }
+        }
+    }
+}
 
 /// Lets another thread end a download.
 #[derive(Default)]
@@ -27,7 +57,7 @@ impl Stop {
         // SteamCMD starts itself again when it updates, so everything it started goes too. The number is
         // cleared before the process is let go, so it can't be another program's by now.
         if let Some(process) = state.1.take() {
-            let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &process.to_string()]).creation_flags(CREATE_NO_WINDOW).output();
+            kill_process(process);
         }
     }
 
@@ -53,6 +83,7 @@ pub fn is_described(folder: &Path) -> bool {
 }
 
 /// Gets SteamCMD from Valve if it isn't there yet.
+#[cfg(windows)]
 fn ensure(tools: &Path, say: &dyn Fn(&str)) -> Result<PathBuf, String> {
     let program = tools.join("steamcmd.exe");
     if program.is_file() {
@@ -75,6 +106,74 @@ fn ensure(tools: &Path, say: &dyn Fn(&str)) -> Result<PathBuf, String> {
         drop(file);
         archive::unpack(&zip, &unpacked)?;
         fs::rename(unpacked.join("steamcmd.exe"), &program).map_err(|e| e.to_string())
+    };
+    let result = work().map_err(failed);
+    let _ = fs::remove_dir_all(&fresh);
+    result.map(|()| program)
+}
+
+/// Finds `steamcmd.sh` in `tools`, or `steamcmd` on `PATH`, or downloads `steamcmd_linux.tar.gz` from Valve.
+#[cfg(not(windows))]
+fn ensure(tools: &Path, say: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    let program = tools.join("steamcmd.sh");
+    if program.is_file() {
+        return Ok(program);
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("steamcmd");
+            #[cfg(unix)]
+            let ok = {
+                use std::os::unix::fs::PermissionsExt;
+                fs::metadata(&candidate).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
+            };
+            #[cfg(not(unix))]
+            let ok = candidate.is_file();
+            if ok {
+                return Ok(candidate);
+            }
+        }
+    }
+    say("Downloading SteamCMD from Valve…");
+    let failed = |e: String| format!("SteamCMD could not be downloaded from Valve: {e}");
+    let fresh = tools.with_file_name("steamcmd_new");
+    let _ = fs::remove_dir_all(&fresh);
+    let unpacked = fresh.join("files");
+    fs::create_dir_all(&unpacked).and_then(|()| fs::create_dir_all(tools)).map_err(|e| failed(e.to_string()))?;
+    let tarball = fresh.join("steamcmd_linux.tar.gz");
+    let work = || {
+        let mut answer = steam::agent(Duration::from_secs(120)).get(STEAMCMD_LINUX_URL).call().map_err(|e| e.to_string())?;
+        if answer.status() != 200 {
+            return Err(format!("HTTP {}", answer.status().as_u16()));
+        }
+        let mut file = fs::File::create(&tarball).map_err(|e| e.to_string())?;
+        io::copy(&mut answer.body_mut().as_reader(), &mut file).map_err(|e| e.to_string())?;
+        drop(file);
+        let out = Command::new("tar")
+            .args(["-xzf"])
+            .arg(&tarball)
+            .arg("-C")
+            .arg(&unpacked)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        }
+        for entry in fs::read_dir(&unpacked).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let dest = tools.join(entry.file_name());
+            if dest.is_dir() {
+                let _ = fs::remove_dir_all(&dest);
+            } else if dest.exists() {
+                let _ = fs::remove_file(&dest);
+            }
+            fs::rename(entry.path(), &dest).map_err(|e| e.to_string())?;
+        }
+        if !program.is_file() {
+            return Err("steamcmd.sh was not found in the downloaded archive".to_owned());
+        }
+        Ok(())
     };
     let result = work().map_err(failed);
     let _ = fs::remove_dir_all(&fresh);
@@ -106,8 +205,11 @@ pub fn download(tools: &Path, order: &Order, stop: &Stop, say: &dyn Fn(&str)) ->
         .current_dir(tools)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW);
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(unix)]
+    command.process_group(0);
     let mut process = {
         let mut state = stop.state();
         if state.0 {
@@ -142,7 +244,7 @@ pub fn download(tools: &Path, order: &Order, stop: &Stop, say: &dyn Fn(&str)) ->
         if wants_person {
             let process = stop.state().1.take();
             if let Some(process) = process {
-                let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &process.to_string()]).creation_flags(CREATE_NO_WINDOW).output();
+                kill_process(process);
             }
             break;
         }

@@ -5,8 +5,11 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgb, RgbImage};
 use serde_json::{json, Map};
+#[cfg(windows)]
 use windows::core::w;
+#[cfg(windows)]
 use windows::Win32::Foundation::{COLORREF, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, GdiFlush, SelectObject, SetBkMode,
     SetTextColor, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
@@ -269,6 +272,7 @@ fn fill(img: &mut RgbImage, [x0, y0, x1, y1]: [u32; 4], color: [u8; 3]) {
 }
 
 /// Draws text wrapped to a box, `size` pixels high.
+#[cfg(windows)]
 fn write_text(img: &mut RgbImage, text: &str, [x0, y0, x1, y1]: [u32; 4], size: i32, color: [u8; 3]) {
     let mut wide: Vec<u16> = text.encode_utf16().collect();
     let (width, height) = ((x1 - x0) as i32, (y1 - y0) as i32);
@@ -313,3 +317,7 @@ fn write_text(img: &mut RgbImage, text: &str, [x0, y0, x1, y1]: [u32; 4], size: 
         let _ = DeleteDC(dc);
     }
 }
+
+/// Non-Windows builds render the clean badge/background thumbnail without GDI text rasterization.
+#[cfg(not(windows))]
+fn write_text(_img: &mut RgbImage, _text: &str, _rect: [u32; 4], _size: i32, _color: [u8; 3]) {}

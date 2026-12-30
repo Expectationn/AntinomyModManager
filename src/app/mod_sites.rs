@@ -8,11 +8,15 @@ use std::path::PathBuf;
 use antinomy::browser::origin;
 use antinomy::games::Game;
 use antinomy::sites::{self, ModSite, SITES, WORKSHOP};
+#[cfg(windows)]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, VecModel};
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use super::ui::{self, App, Shell, SiteGo, SiteTab, SiteTick, Tab};
@@ -42,6 +46,7 @@ pub struct ModSites {
     pub open: HashMap<&'static str, OpenSite>,
     pages: HashMap<&'static str, Page>,
     /// Where the page goes in this window, in pixels.
+    #[cfg(windows)]
     area: [i32; 4],
     /// Whether a site's tab is open with nothing in front of it.
     shown: bool,
@@ -73,6 +78,7 @@ pub fn wire(app: &App) {
         with(|s, app| s.site_go(app, to));
     });
     // These two come while the window is being laid out, so they wait until that is done
+    #[cfg(windows)]
     g.on_placed(|x, y, width, height| {
         let _ = slint::invoke_from_event_loop(move || {
             with(|s, app| {
@@ -128,7 +134,8 @@ pub fn trial_page(page: &str) -> String {
     }
 }
 
-/// This window, for the browser to put the site in. 0 in tests, which have none.
+/// This window, for the browser to put the site in. 0 in tests and on Linux, where sites open in their own window.
+#[cfg(windows)]
 fn handle(app: &App) -> isize {
     let window = app.window().window_handle();
     let handle = window.window_handle().map(|h| h.as_raw());
@@ -136,6 +143,11 @@ fn handle(app: &App) -> isize {
         Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
         _ => 0,
     }
+}
+
+#[cfg(not(windows))]
+fn handle(_app: &App) -> isize {
+    0
 }
 
 impl State {
@@ -232,11 +244,15 @@ impl State {
         }
         let shown = self.mod_sites.shown && app.global::<Shell>().get_tab() == Tab::Site;
         let site = current(app).filter(|s| shown && self.mod_sites.open.contains_key(s.id));
+        #[cfg(windows)]
         let at = site.map(|_| self.mod_sites.area);
+        #[cfg(not(windows))]
+        let at: Option<[i32; 4]> = None;
         let command = json!({ "do": "site-show", "site": site.map(|s| s.id), "at": at });
         if self.mod_sites.told.as_ref() == Some(&command) {
             return;
         }
+        #[cfg(windows)]
         if site.is_none() {
             // The keyboard goes back to this window, for the dialog or tab that is open now
             let window = HWND(handle(app) as _);
@@ -292,6 +308,10 @@ impl State {
         if event["event"] == "site-closed" {
             self.mod_sites.open.remove(site.id);
             self.mod_sites.told = None;
+            #[cfg(not(windows))]
+            if problem.is_empty() {
+                self.back_to_list(app, site);
+            }
         }
         let is = |key: &str| event[key] == true;
         let page = Page { url: event["url"].as_str().unwrap_or("").into(), loading: is("loading"), back: is("back"), forward: is("forward"), problem };

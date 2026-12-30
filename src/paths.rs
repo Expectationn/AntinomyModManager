@@ -1,8 +1,9 @@
-//! Windows path text handling like Python's `os.path`.
+//! Platform-aware path text handling like Python's `os.path`.
 
 use std::path::Path;
 
-/// `os.path.normpath`: backslashes, no `.` or resolvable `..`, no doubled or trailing separators.
+/// `os.path.normpath`: platform separators, no `.` or resolvable `..`, no doubled or trailing separators.
+#[cfg(windows)]
 pub fn normpath(path: &str) -> String {
     let path = path.replace('/', "\\");
     // "\\server\share" and "C:" stay in front of the parts that can be collapsed
@@ -31,9 +32,39 @@ pub fn normpath(path: &str) -> String {
     if out.is_empty() { ".".to_owned() } else { out }
 }
 
+/// `os.path.normpath` for POSIX paths: forward slashes, no `.` or resolvable `..`, no doubled or trailing separators.
+#[cfg(not(windows))]
+pub fn normpath(path: &str) -> String {
+    let root = if path.starts_with('/') { "/" } else { "" };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|p| *p != "..") => {
+                parts.pop();
+            }
+            ".." if !root.is_empty() => {}
+            p => parts.push(p),
+        }
+    }
+    let out = format!("{root}{}", parts.join("/"));
+    if out.is_empty() { ".".to_owned() } else { out }
+}
+
 /// `os.path.join(base, part)` for a relative `part`, normalized.
+#[cfg(windows)]
 pub fn join(base: &str, part: &str) -> String {
     normpath(&format!("{base}\\{part}"))
+}
+
+/// `os.path.join(base, part)` for a relative `part`, normalized.
+#[cfg(not(windows))]
+pub fn join(base: &str, part: &str) -> String {
+    if base.is_empty() {
+        normpath(part)
+    } else {
+        normpath(&format!("{base}/{part}"))
+    }
 }
 
 /// `os.path.normpath(os.path.abspath(path))`
@@ -64,12 +95,23 @@ mod tests {
 
     #[test]
     fn common_shapes_are_right() {
+        #[cfg(windows)]
         for (input, expected) in [
             ("C:/Games//CK3/./mod/", "C:\\Games\\CK3\\mod"),
             ("c:\\a\\b\\..\\..\\..\\x", "c:\\x"),
             ("..\\a\\..\\..\\b", "..\\..\\b"),
             ("\\\\server\\share\\a\\..\\b\\", "\\\\server\\share\\b"),
             ("C:\\", "C:\\"),
+            ("", "."),
+        ] {
+            assert_eq!(normpath(input), expected, "{input}");
+        }
+        #[cfg(not(windows))]
+        for (input, expected) in [
+            ("/home/user//CK3/./mod/", "/home/user/CK3/mod"),
+            ("/a/b/../../../x", "/x"),
+            ("../a/../../b", "../../b"),
+            ("/", "/"),
             ("", "."),
         ] {
             assert_eq!(normpath(input), expected, "{input}");

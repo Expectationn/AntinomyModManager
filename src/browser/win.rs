@@ -1,20 +1,10 @@
-//! The browser, run as a separate process (`AntinomyModManager --web <address>`) that stays open while the
-//! app uses LoversLab, MEGA or one of the other mod websites.
-//!
-//! Everything from LoversLab comes through this real WebView2 browser, in the session the person signed
-//! in to. If the site wants to check the browser, its window is shown and the person completes the check.
-//!
-//! The other mod websites are only shown, inside the app's own window: the person finds and downloads mods
-//! there by hand.
-//!
-//! Commands arrive on stdin and results go to stdout, one JSON object per line. Cookie values never
-//! leave this process: the session lives only in the WebView2 profile folder.
+//! Windows WebView2 browser implementation.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
-use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::io::BufRead;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -23,19 +13,21 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
-use tao::window::{Window, WindowBuilder, WindowId};
+use tao::window::{WindowBuilder, WindowId};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2DownloadOperation, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2WebResourceResponseReceivedEventArgs,
-    ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED,
-    COREWEBVIEW2_DOWNLOAD_STATE, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
-    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    ICoreWebView2DownloadOperation, ICoreWebView2DownloadStartingEventArgs,
+    ICoreWebView2WebResourceResponseReceivedEventArgs, ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_4,
+    COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED,
+    COREWEBVIEW2_DOWNLOAD_STATE, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
+    COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
 };
 use webview2_com::{
-    take_pwstr, DownloadStartingEventHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
-    WebResourceResponseReceivedEventHandler, WebResourceResponseViewGetContentCompletedHandler,
+    take_pwstr, DownloadStartingEventHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler,
+    NewWindowRequestedEventHandler, ProcessFailedEventHandler, WebResourceResponseReceivedEventHandler,
+    WebResourceResponseViewGetContentCompletedHandler,
 };
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 use windows::Win32::System::Com::IStream;
 use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, HWND_TOP, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
@@ -46,69 +38,16 @@ use wry::{PageLoadEvent, WebContext, WebView, WebViewBuilder, WebViewExtWindows}
 use crate::mega;
 use crate::sites;
 
-/// Cookies Invision Community sets for a signed-in member.
-const MEMBER_COOKIES: [&str; 4] = ["ips4_member_id", "ips4_logged_in", "ips4_loggedIn", "ips4_pass_hash"];
-/// A hidden page that takes longer than this is shown, in case the site is waiting for the person.
-const SHOW_AFTER: Duration = Duration::from_secs(20);
-const GIVE_UP_AFTER: Duration = Duration::from_secs(90);
-/// A direct download also ends the page load, so wait this long before treating it as a page.
-const DOWNLOAD_GRACE: Duration = Duration::from_millis(1500);
-/// WebView2 waits forever for a server that went silent, so give up after this long without new data.
-const STALLED_AFTER: Duration = Duration::from_secs(30);
-const UNREACHABLE: &str = "LoversLab could not be reached. Check your internet connection and try again.";
-const CRASHED: &str = "The browser stopped unexpectedly. Try again.";
-/// Stops asking again after this many crashes, in case the page itself causes them.
-const MOST_CRASHES: u32 = 3;
+use super::{
+    allowed_url, attention, emit, end_soon, failed, keep_name, member_cookies, new_nonce, origin, reply, save, Again,
+    Args, ModTab, Pane, Request, Role, SiteId, Stage, Starting, CRASHED, DOWNLOAD_GRACE, FETCH_JS, GIVE_UP_AFTER,
+    LEAVE_JS, LOOK_JS, MOST_CRASHES, QUIET_JS, READ_JS, SETTLE, SHOW_AFTER, STALLED_AFTER, UNREACHABLE,
+};
+
 /// How long after the last byte a whole file is taken as finished.
 const SETTLED: Duration = Duration::from_secs(3);
-const SETTLE: Duration = Duration::from_millis(400);
 /// How long a picture's bytes may take to arrive after the page says it loaded.
 const PICTURE_GRACE: Duration = Duration::from_secs(2);
-
-const LOOK_JS: &str = r##"(() => ({
-    url: location.href,
-    offline: location.protocol === "chrome-error:",
-    ready: !window.appLeft && document.readyState !== "loading" && location.href !== "about:blank",
-    challenge: !document.querySelector('li.ipsDataItem') && !!(window._cf_chl_opt || /^just a moment/i.test(document.title || "")
-        || document.querySelector('#challenge-form, #challenge-stage, script[src*="/cdn-cgi/challenge-platform/h/"]')),
-    user: !!document.querySelector('#elUserLink'),
-    login: !!document.querySelector('input[type=password]'),
-}))()"##;
-
-/// `old` when this is still the page from before: going to a file leaves it in place. `offline` when it
-/// is the browser's own page about an error.
-const READ_JS: &str = r#"(() => ({
-    old: !!window.appLeft,
-    offline: location.protocol === "chrome-error:",
-    url: location.href,
-    html: document.documentElement.outerHTML,
-}))()"#;
-const LEAVE_JS: &str = "window.appLeft = true;";
-
-/// Stops the page that is only there to give requests the right origin.
-const QUIET_JS: &str = "window.stop(); document.documentElement.innerHTML = '';";
-
-/// Requests a page from inside the site, as the site's own scripts do.
-const FETCH_JS: &str = r##"(async (id, token, url) => {
-    const say = m => window.ipc.postMessage(JSON.stringify({ id, token, ...m }));
-    const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 30000);
-    try {
-        const r = await fetch(url, { credentials: "same-origin", signal: stop.signal });
-        const type = r.headers.get("content-type") || "", disposition = r.headers.get("content-disposition") || "";
-        if (r.ok && (/attachment/i.test(disposition) || !/text\/html/i.test(type))) {
-            say({ status: r.status, url: r.url, file: true, disposition });
-            return stop.abort();
-        }
-        const html = await r.text();
-        const challenge = r.headers.get("cf-mitigated") === "challenge" || (!r.ok && html.includes("_cf_chl_opt"));
-        say({ status: r.status, url: r.url, challenge, html: challenge ? "" : html });
-    } catch (e) {
-        say({ failed: String(e) });
-    } finally {
-        clearTimeout(timer);
-    }
-})"##;
 
 const PICTURE_JS: &str = r##"((id, token, url) => {
     const say = m => window.ipc.postMessage(JSON.stringify({ id, token, ...m }));
@@ -120,35 +59,6 @@ const PICTURE_JS: &str = r##"((id, token, url) => {
 
 /// For a picture the browser still had in memory, which it shows without a response to read.
 const PICTURE_AGAIN_JS: &str = "(url => { fetch(url, { mode: 'no-cors', cache: 'reload' }).catch(() => {}); })";
-
-pub struct Args {
-    /// The mod list. Requests are made from this page's site.
-    pub page_url: String,
-    pub login_url: String,
-    pub profile_dir: PathBuf,
-}
-
-/// The `id` of one of `sites::SITES`.
-type SiteId = &'static str;
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Role {
-    /// Pages, pictures and signing in.
-    Pages,
-    /// Goes to a file's address to start its download.
-    Files,
-    /// MEGA's own website, for folders and links that need it.
-    Mega,
-    /// Another mod website, where the person browses and downloads by hand.
-    Site(SiteId),
-}
-
-impl Role {
-    /// Downloads there are started by the person, not asked for by the app.
-    fn by_hand(self) -> bool {
-        matches!(self, Self::Mega | Self::Site(_))
-    }
-}
 
 enum Msg {
     Command(Value),
@@ -181,69 +91,6 @@ enum Msg {
     FileRejected { id: i64, why: String },
 }
 
-struct Pane {
-    window: Window,
-    view: WebView,
-    shown: bool,
-}
-
-impl Pane {
-    /// Brings the window up for the person, saying why in its title.
-    fn show(&mut self, title: &str) -> bool {
-        self.window.set_title(title);
-        if self.shown {
-            return false;
-        }
-        self.shown = true;
-        // Tests must not disturb whoever uses the PC
-        if !cfg!(feature = "headless") {
-            self.window.set_visible(true);
-            self.window.set_focus();
-        }
-        true
-    }
-
-    fn hide(&mut self) {
-        self.shown = false;
-        self.window.set_visible(false);
-    }
-}
-
-/// A mod website that is open in the app. It stays as it was while the person uses other tabs.
-struct ModTab {
-    pane: Pane,
-    /// The last page shown there, to come back to after a crash.
-    page: String,
-    /// Whether that page is there, so downloads can be started from it.
-    ready: bool,
-    /// Whether there is anything to see yet.
-    started: bool,
-    loading: bool,
-    /// Switched off in Settings. Goes away once its downloads are done.
-    off: bool,
-}
-
-/// Where the Pages window is.
-enum Stage {
-    Empty,
-    /// Going to the mod list, so requests can be made from that site.
-    Opening(Instant),
-    Ready,
-    /// The person is signing in. Holds the member cookies from before, to notice new ones.
-    SigningIn(Option<Vec<String>>),
-}
-
-struct Request {
-    id: i64,
-    url: String,
-    /// Set for a picture: where to save it.
-    save_to: Option<PathBuf>,
-    /// Once checked by the site after a request, it may be asked only one more time.
-    checked: bool,
-    /// Per-request random token required in IPC replies.
-    nonce: String,
-}
-
 struct Picture {
     request: Request,
     /// The address as the browser writes it, to recognise its response.
@@ -267,25 +114,6 @@ struct Download {
     since: Instant,
 }
 
-/// A download from a mod website that a crash ended, to be started again.
-struct Again {
-    id: i64,
-    site: SiteId,
-    address: String,
-    folder: PathBuf,
-    asked: Option<Instant>,
-}
-
-struct Starting {
-    id: i64,
-    url: String,
-    folder: PathBuf,
-    cancelled: bool,
-    since: Instant,
-    page_since: Option<Instant>,
-    looking: Option<Instant>,
-}
-
 /// Shared with WebView2's download events, which need an answer at once.
 #[derive(Default)]
 struct Downloads {
@@ -298,67 +126,11 @@ struct Downloads {
     site_again: VecDeque<Again>,
 }
 
-fn emit(v: Value) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{v}");
-    let _ = out.flush();
-}
-
-fn reply(id: i64, mut with: Value) {
-    with["event"] = json!("reply");
-    with["id"] = json!(id);
-    emit(with);
-}
-
-fn failed(id: i64, text: &str) {
-    emit(json!({ "event": "failed", "id": id, "text": text }));
-}
-
-/// Tells the app that a window needs the person, or (empty) that it no longer does.
-fn attention(text: &str) {
-    emit(json!({ "event": "attention", "text": text }));
-}
-
-/// "https://host/path" -> "https://host"
-pub fn origin(url: &str) -> &str {
-    let start = url.find("://").map_or(0, |i| i + 3);
-    &url[..url[start..].find(['/', '?', '#']).map_or(url.len(), |i| start + i)]
-}
-
-/// Only web pages (and blank/blob pages used by the browser) may be navigated to.
-fn allowed_url(url: &str) -> bool {
-    url.eq_ignore_ascii_case("about:blank")
-        || ["http://", "https://", "blob:"].iter().any(|prefix| {
-            url.get(..prefix.len()).is_some_and(|s| s.eq_ignore_ascii_case(prefix))
-        })
-}
-
-/// Unpredictable per-request token so third-party page scripts cannot forge IPC replies.
-fn new_nonce() -> String {
-    let mut bytes = [0u8; 16];
-    if unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().is_err() {
-        use std::collections::hash_map::RandomState;
-        use std::hash::{BuildHasher, Hasher};
-        for chunk in bytes.chunks_mut(8) {
-            let v = RandomState::new().build_hasher().finish().to_ne_bytes();
-            chunk.copy_from_slice(&v[..chunk.len()]);
-        }
-    }
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn ask_member(view: &WebView, proxy: &EventLoopProxy<Msg>, url: &str) {
     let proxy = proxy.clone();
     ask_cookies(view, url, move |cookies| {
         let _ = proxy.send_event(Msg::Member(member_cookies(&cookies)));
     });
-}
-
-fn member_cookies(cookies: &[(String, String)]) -> Vec<String> {
-    let member = cookies.iter().filter(|(name, value)| MEMBER_COOKIES.contains(&name.as_str()) && !matches!(value.as_str(), "" | "0"));
-    let mut found: Vec<String> = member.map(|(name, value)| format!("{name}={value}")).collect();
-    found.sort();
-    found
 }
 
 /// Hands the cookies `url` would get to `then`. `wry` can only wait for them, which never ends if the
@@ -376,14 +148,13 @@ fn ask_cookies(view: &WebView, url: &str, then: impl FnOnce(Vec<(String, String)
         then(found);
         Ok(())
     }));
-    let ask = || unsafe { view.webview().cast::<ICoreWebView2_2>()?.CookieManager()?.GetCookies(&HSTRING::from(url), &done) };
+    let ask = || unsafe {
+        view.webview()
+            .cast::<ICoreWebView2_2>()?
+            .CookieManager()?
+            .GetCookies(&HSTRING::from(url), &done)
+    };
     let _ = ask();
-}
-
-/// Ends this process even if it is stuck, once it had the time to close by itself.
-fn end_soon() {
-    std::thread::sleep(Duration::from_secs(4));
-    std::process::exit(0);
 }
 
 /// Reads a text property of a WebView2 object.
@@ -430,7 +201,9 @@ fn on_download(
     };
     let address = text(|p| unsafe { op.Uri(p) });
     let offered = PathBuf::from(text(|p| unsafe { args.ResultFilePath(p) }));
-    let name = offered.file_name().map_or_else(|| "mod_archive".into(), |n| n.to_string_lossy().into_owned());
+    let name = offered
+        .file_name()
+        .map_or_else(|| "mod_archive".into(), |n| n.to_string_lossy().into_owned());
     let mut downloads = downloads.borrow_mut();
     if let Some(known) = downloads.running.values_mut().find(|d| d.address == address) {
         known.earlier.push(std::mem::replace(&mut known.op, op));
@@ -439,18 +212,25 @@ fn on_download(
     }
     let (id, url, folder) = match role {
         Role::Pages => {
-            let _ = proxy.send_event(Msg::PageWasFile { disposition: text(|p| unsafe { op.ContentDisposition(p) }) });
+            let _ = proxy.send_event(Msg::PageWasFile {
+                disposition: text(|p| unsafe { op.ContentDisposition(p) }),
+            });
             return unsafe { args.SetCancel(true) };
         }
         Role::Files => match downloads.starting.take() {
             Some(s) if !s.cancelled => {
                 if !sites::is_archive(&name) {
-                    let why = format!("'{name}' was not downloaded. Only .zip, .7z and .rar files can be installed as mods.");
+                    let why = format!(
+                        "'{name}' was not downloaded. Only .zip, .7z and .rar files can be installed as mods."
+                    );
                     let _ = proxy.send_event(Msg::FileRejected { id: s.id, why });
                     return unsafe { args.SetCancel(true) };
                 }
                 if s.folder.as_os_str().is_empty() {
-                    let _ = proxy.send_event(Msg::FileRejected { id: s.id, why: "The download folder is not set.".into() });
+                    let _ = proxy.send_event(Msg::FileRejected {
+                        id: s.id,
+                        why: "The download folder is not set.".into(),
+                    });
                     return unsafe { args.SetCancel(true) };
                 }
                 (s.id, s.url, s.folder)
@@ -465,10 +245,17 @@ fn on_download(
             return unsafe { args.SetCancel(true) };
         }
         Role::Site(_) if downloads.site_again.iter().any(|a| a.address == address && a.asked.is_some()) => {
-            let at = downloads.site_again.iter().position(|a| a.address == address).expect("just found");
+            let at = downloads
+                .site_again
+                .iter()
+                .position(|a| a.address == address)
+                .expect("just found");
             let again = downloads.site_again.remove(at).expect("just found");
             if again.folder.as_os_str().is_empty() {
-                let _ = proxy.send_event(Msg::FileRejected { id: again.id, why: "The download folder is not set.".into() });
+                let _ = proxy.send_event(Msg::FileRejected {
+                    id: again.id,
+                    why: "The download folder is not set.".into(),
+                });
                 return unsafe { args.SetCancel(true) };
             }
             (again.id, String::new(), again.folder)
@@ -487,7 +274,21 @@ fn on_download(
     };
     fs::create_dir_all(&folder)?;
     unsafe { args.SetResultFilePath(&HSTRING::from(folder.join(&name).as_path()))? };
-    downloads.running.insert(id, Download { op, earlier: Vec::new(), address, url, folder, name, role, paused: false, received: 0, since: Instant::now() });
+    downloads.running.insert(
+        id,
+        Download {
+            op,
+            earlier: Vec::new(),
+            address,
+            url,
+            folder,
+            name,
+            role,
+            paused: false,
+            received: 0,
+            since: Instant::now(),
+        },
+    );
     let _ = proxy.send_event(Msg::Began(id));
     Ok(())
 }
@@ -504,7 +305,12 @@ fn on_response(
     let address = text(|p| unsafe { request.Uri(p) });
     let mut status = 0;
     unsafe { response.StatusCode(&mut status)? };
-    let ids: Vec<i64> = pictures.borrow().iter().filter(|(_, p)| p.address == address).map(|(id, _)| *id).collect();
+    let ids: Vec<i64> = pictures
+        .borrow()
+        .iter()
+        .filter(|(_, p)| p.address == address)
+        .map(|(id, _)| *id)
+        .collect();
     if ids.is_empty() || status != 200 {
         return Ok(());
     }
@@ -557,20 +363,27 @@ struct Browser {
 
 impl Browser {
     fn open_pane(&mut self, target: &EventLoopWindowTarget<Msg>, role: Role) -> Result<Pane, String> {
-        let mut window = WindowBuilder::new().with_title("LoversLab").with_inner_size(LogicalSize::new(1080.0, 780.0)).with_visible(false);
+        let mut window = WindowBuilder::new()
+            .with_title("LoversLab")
+            .with_inner_size(LogicalSize::new(1080.0, 780.0))
+            .with_visible(false);
         if matches!(role, Role::Site(_)) && self.app_window != 0 {
-            let plain = window.with_decorations(false).with_undecorated_shadow(false).with_resizable(false);
+            let plain = window
+                .with_decorations(false)
+                .with_undecorated_shadow(false)
+                .with_resizable(false);
             window = plain.with_parent_window(self.app_window).with_focused(false);
         }
         let window = window.build(target).map_err(|e| e.to_string())?;
         let (on_load, on_say, on_go) = (self.proxy.clone(), self.proxy.clone(), self.proxy.clone());
-        let mut builder = WebViewBuilder::new_with_web_context(&mut self.context).with_on_page_load_handler(move |event, _| {
-            let _ = match (event, role) {
-                (PageLoadEvent::Finished, _) => on_load.send_event(Msg::Loaded(role)),
-                (PageLoadEvent::Started, Role::Site(site)) => on_load.send_event(Msg::PageStarted(site)),
-                _ => Ok(()),
-            };
-        });
+        let mut builder =
+            WebViewBuilder::new_with_web_context(&mut self.context).with_on_page_load_handler(move |event, _| {
+                let _ = match (event, role) {
+                    (PageLoadEvent::Finished, _) => on_load.send_event(Msg::Loaded(role)),
+                    (PageLoadEvent::Started, Role::Site(site)) => on_load.send_event(Msg::PageStarted(site)),
+                    _ => Ok(()),
+                };
+            });
         if role == Role::Pages {
             builder = builder.with_ipc_handler(move |message| {
                 if let Ok(said) = serde_json::from_str(message.body()) {
@@ -594,7 +407,9 @@ impl Browser {
             }
             true
         });
-        let view = builder.build(&window).map_err(|e| format!("WebView2 could not start: {e}"))?;
+        let view = builder
+            .build(&window)
+            .map_err(|e| format!("WebView2 could not start: {e}"))?;
 
         let (downloads, proxy) = (self.downloads.clone(), self.proxy.clone());
         let on_start = DownloadStartingEventHandler::create(Box::new(move |_, args| match args {
@@ -679,7 +494,9 @@ impl Browser {
     fn fail_requests(&mut self, why: &str) {
         self.stage = Stage::Empty;
         let ids = self.waiting.drain(..).map(|r| r.id).chain(self.asked.drain().map(|(id, _)| id));
-        let ids = ids.chain(self.to_read.drain(..).map(|r| r.id)).chain(self.reading.take().map(|(r, _)| r.id));
+        let ids = ids
+            .chain(self.to_read.drain(..).map(|r| r.id))
+            .chain(self.reading.take().map(|(r, _)| r.id));
         let pictures: Vec<i64> = self.pictures.borrow_mut().drain().map(|(id, _)| id).collect();
         for id in ids.chain(pictures) {
             reply(id, json!({ "error": why }));
@@ -695,7 +512,11 @@ impl Browser {
 
     fn crashed(&mut self, target: &EventLoopWindowTarget<Msg>, window: WindowId, role: Role, all: bool) {
         // Each window reports the same crash, some after they were replaced
-        let known = [&self.pages, &self.files, &self.mega].into_iter().flatten().chain(self.mod_tabs.values().map(|t| &t.pane)).any(|p| p.window.id() == window);
+        let known = [&self.pages, &self.files, &self.mega]
+            .into_iter()
+            .flatten()
+            .chain(self.mod_tabs.values().map(|t| &t.pane))
+            .any(|p| p.window.id() == window);
         if !known {
             return;
         }
@@ -737,11 +558,16 @@ impl Browser {
         }
         let (page, off) = (old.page.clone(), old.off);
         drop(old);
-        let opened = if self.crashes > MOST_CRASHES { Err(CRASHED.to_owned()) } else { self.open_pane(target, Role::Site(site)) };
+        let opened = if self.crashes > MOST_CRASHES {
+            Err(CRASHED.to_owned())
+        } else {
+            self.open_pane(target, Role::Site(site))
+        };
         match opened {
             Ok(pane) => {
                 let _ = pane.view.load_url(&page);
-                self.mod_tabs.insert(site, ModTab { pane, page, ready: false, started: false, loading: true, off });
+                self.mod_tabs
+                    .insert(site, ModTab { pane, page, ready: false, started: false, loading: true, off });
                 self.tell_page(site);
                 self.arrange();
             }
@@ -961,8 +787,15 @@ impl Browser {
                 Err(e) => return failed(id, &e),
             }
         }
-        self.downloads.borrow_mut().starting =
-            Some(Starting { id, url: url.clone(), folder, cancelled: false, since: Instant::now(), page_since: None, looking: None });
+        self.downloads.borrow_mut().starting = Some(Starting {
+            id,
+            url: url.clone(),
+            folder,
+            cancelled: false,
+            since: Instant::now(),
+            page_since: None,
+            looking: None,
+        });
         let view = &self.files.as_ref().expect("just opened").view;
         let _ = view.evaluate_script(LEAVE_JS);
         let _ = view.load_url(&url);
@@ -1098,7 +931,9 @@ impl Browser {
         if self.mega.as_ref().is_some_and(|p| !p.shown) && !busy(Role::Mega) {
             self.mega = None;
         }
-        self.mod_tabs.retain(|site, tab| !tab.off || busy(Role::Site(site)) || downloads.site_again.iter().any(|a| a.site == *site));
+        self.mod_tabs.retain(|site, tab| {
+            !tab.off || busy(Role::Site(site)) || downloads.site_again.iter().any(|a| a.site == *site)
+        });
     }
 
     // ---------------------------------------------------------------- mod websites, each in a tab of the app
@@ -1117,7 +952,8 @@ impl Browser {
         };
         self.downloads.borrow_mut().site_folders.insert(site, folder_of(command));
         let _ = pane.view.load_url(&page);
-        self.mod_tabs.insert(site, ModTab { pane, page, ready: false, started: false, loading: true, off: false });
+        self.mod_tabs
+            .insert(site, ModTab { pane, page, ready: false, started: false, loading: true, off: false });
         self.arrange();
     }
 
@@ -1157,7 +993,9 @@ impl Browser {
         let site = command["site"].as_str().and_then(sites::site).map(|s| s.id);
         if command["do"] == "site-show" {
             self.front = site;
-            let numbers = command["at"].as_array().map(|at| [0, 1, 2, 3].map(|i| at.get(i).and_then(Value::as_i64).unwrap_or(0) as i32));
+            let numbers = command["at"]
+                .as_array()
+                .map(|at| [0, 1, 2, 3].map(|i| at.get(i).and_then(Value::as_i64).unwrap_or(0) as i32));
             self.place = numbers.filter(|[_, _, width, height]| *width > 0 && *height > 0);
             return self.arrange();
         }
@@ -1198,7 +1036,10 @@ impl Browser {
         self.downloads.borrow_mut().mega_folder = folder_of(command);
         let pane = self.mega.as_mut().expect("just opened");
         let _ = pane.view.load_url(command["url"].as_str().unwrap_or("about:blank"));
-        pane.show(&format!("MEGA: {}. Press Download there; it installs by itself", command["title"].as_str().unwrap_or("mod")));
+        pane.show(&format!(
+            "MEGA: {}. Press Download there; it installs by itself",
+            command["title"].as_str().unwrap_or("mod")
+        ));
     }
 
     // ---------------------------------------------------------------- events
@@ -1208,7 +1049,13 @@ impl Browser {
         let url = command["url"].as_str().unwrap_or("").to_owned();
         match command["do"].as_str().unwrap_or("") {
             "page" => self.waiting.push(Request { id, url, save_to: None, checked: false, nonce: String::new() }),
-            "picture" => self.waiting.push(Request { id, url, save_to: Some(PathBuf::from(command["file"].as_str().unwrap_or(""))), checked: false, nonce: String::new() }),
+            "picture" => self.waiting.push(Request {
+                id,
+                url,
+                save_to: Some(PathBuf::from(command["file"].as_str().unwrap_or(""))),
+                checked: false,
+                nonce: String::new(),
+            }),
             "sign-in" => return self.sign_in(target),
             "download" => {
                 self.to_start.push_back((id, url, folder_of(command)));
@@ -1296,17 +1143,23 @@ impl Browser {
                     if origin(page["url"].as_str().unwrap_or("")) != origin(&self.page_url) {
                         self.stage = Stage::Empty;
                     }
-                    reply(request.id, if page["offline"] == true {
-                        json!({ "error": UNREACHABLE })
-                    } else {
-                        json!({ "status": 200, "url": page["url"], "html": page["html"] })
-                    });
+                    reply(
+                        request.id,
+                        if page["offline"] == true {
+                            json!({ "error": UNREACHABLE })
+                        } else {
+                            json!({ "status": 200, "url": page["url"], "html": page["html"] })
+                        },
+                    );
                 }
                 self.send_waiting(target);
             }
             Msg::PageWasFile { disposition } => {
                 if let Some((request, _)) = self.reading.take() {
-                    reply(request.id, json!({ "status": 200, "url": request.url, "file": true, "disposition": disposition }));
+                    reply(
+                        request.id,
+                        json!({ "status": 200, "url": request.url, "file": true, "disposition": disposition }),
+                    );
                 }
                 self.send_waiting(target);
             }
@@ -1325,10 +1178,13 @@ impl Browser {
             Msg::PictureBytes { id, bytes } => {
                 let Some(picture) = self.pictures.borrow_mut().remove(&id) else { return };
                 let file = picture.request.save_to.expect("pictures have a file");
-                reply(id, match save(&file, &bytes) {
-                    Ok(()) => json!({ "file": file }),
-                    Err(e) => json!({ "error": e.to_string() }),
-                });
+                reply(
+                    id,
+                    match save(&file, &bytes) {
+                        Ok(()) => json!({ "file": file }),
+                        Err(e) => json!({ "error": e.to_string() }),
+                    },
+                );
                 self.send_waiting(target);
             }
             Msg::WentToMega(Role::Files, url) => {
@@ -1345,14 +1201,21 @@ impl Browser {
                 self.send_waiting(target);
             }
             Msg::Began(id) => {
-                let began = self.downloads.borrow().running.get(&id).map(|d| (d.name.clone(), d.folder.clone(), d.role));
+                let began = self
+                    .downloads
+                    .borrow()
+                    .running
+                    .get(&id)
+                    .map(|d| (d.name.clone(), d.folder.clone(), d.role));
                 if let Some((name, folder, role)) = began {
                     let site = if let Role::Site(site) = role { Some(site) } else { None };
                     let page = site.and_then(|s| self.mod_tabs.get_mut(s)).and_then(|tab| {
                         tab.page = tab.pane.view.url().ok()?;
                         Some(tab.page.clone())
                     });
-                    emit(json!({ "event": "began", "id": id, "name": name, "folder": folder, "site": site, "page": page }));
+                    emit(json!({
+                        "event": "began", "id": id, "name": name, "folder": folder, "site": site, "page": page
+                    }));
                 }
                 if let Some(pane) = self.files.as_mut().filter(|p| p.shown) {
                     pane.hide();
@@ -1392,7 +1255,11 @@ impl Browser {
 
         let late: Vec<i64> = {
             let pictures = self.pictures.borrow();
-            pictures.iter().filter(|(_, p)| p.loaded.is_some_and(|t| t.elapsed() > PICTURE_GRACE)).map(|(id, _)| *id).collect()
+            pictures
+                .iter()
+                .filter(|(_, p)| p.loaded.is_some_and(|t| t.elapsed() > PICTURE_GRACE))
+                .map(|(id, _)| *id)
+                .collect()
         };
         for id in late {
             let mut pictures = self.pictures.borrow_mut();
@@ -1454,27 +1321,6 @@ fn folder_of(command: &Value) -> PathBuf {
     PathBuf::from(command["folder"].as_str().unwrap_or("").replace('/', "\\"))
 }
 
-/// Gives a finished file the name it was meant to have. A reconnected one gets another.
-fn keep_name(saved: &Path, wanted: &Path) -> Option<PathBuf> {
-    if !saved.is_file() {
-        return None;
-    }
-    if saved != wanted && fs::rename(saved, wanted).is_ok() {
-        return Some(wanted.to_path_buf());
-    }
-    Some(saved.to_path_buf())
-}
-
-/// Writes a file in one step, so another program never sees half of it.
-fn save(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let part = file.with_extension("part");
-    fs::write(&part, bytes)?;
-    fs::rename(&part, file)
-}
-
 pub fn run(args: Args) -> Result<(), String> {
     let event_loop = EventLoopBuilder::<Msg>::with_user_event().build();
     let commands = event_loop.create_proxy();
@@ -1523,8 +1369,12 @@ pub fn run(args: Args) -> Result<(), String> {
                 return;
             }
             Event::UserEvent(msg) => browser.message(target, msg),
-            Event::WindowEvent { event: WindowEvent::CloseRequested, window_id, .. } => browser.window_closed(window_id),
-            Event::NewEvents(StartCause::ResumeTimeReached { .. } | StartCause::WaitCancelled { .. }) if Instant::now() >= next_tick => {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, window_id, .. } => {
+                browser.window_closed(window_id)
+            }
+            Event::NewEvents(StartCause::ResumeTimeReached { .. } | StartCause::WaitCancelled { .. })
+                if Instant::now() >= next_tick =>
+            {
                 browser.tick(target);
                 let downloading = !browser.downloads.borrow().running.is_empty();
                 next_tick = Instant::now() + Duration::from_millis(if downloading { 250 } else { 500 });
@@ -1533,46 +1383,4 @@ pub fn run(args: Args) -> Result<(), String> {
         }
         *flow = ControlFlow::WaitUntil(next_tick);
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn origin_stops_at_path_query_or_end() {
-        assert_eq!(origin("https://www.loverslab.com/files/?a=1"), "https://www.loverslab.com");
-        assert_eq!(origin("http://127.0.0.1:8080?x"), "http://127.0.0.1:8080");
-        assert_eq!(origin("https://example.com"), "https://example.com");
-    }
-
-    #[test]
-    fn navigation_allows_only_web_blank_and_blob_urls() {
-        assert!(allowed_url("https://mods.paradoxplaza.com/mods/1/Any"));
-        assert!(allowed_url("HTTP://127.0.0.1:8080/page"));
-        assert!(allowed_url("about:blank"));
-        assert!(allowed_url("ABOUT:BLANK"));
-        assert!(allowed_url("blob:https://mega.nz/1234"));
-        for blocked in [
-            "file:///C:/Windows/win.ini",
-            "ms-msdt:/id",
-            "search-ms:query=test",
-            "nxm://skyrim/mods/1",
-            "javascript:alert(1)",
-            "data:text/html,hi",
-            "about:settings",
-            "http:relative",
-        ] {
-            assert!(!allowed_url(blocked), "should block {blocked}");
-        }
-    }
-
-    #[test]
-    fn ipc_nonces_are_hex_and_unique() {
-        let a = new_nonce();
-        let b = new_nonce();
-        assert_eq!(a.len(), 32);
-        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
-        assert_ne!(a, b);
-    }
 }

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_NOREMOVE, PM_QS_SENDMESSAGE};
 
 use super::ui::App;
@@ -45,6 +46,7 @@ impl Site {
                 return;
             }
             // Taking its pages out of this window sends messages here, and waits until they are answered
+            #[cfg(windows)]
             let _ = unsafe { PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE) };
             std::thread::sleep(Duration::from_millis(20));
         }

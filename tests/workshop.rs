@@ -177,13 +177,14 @@ fn steamcmd_downloads_match_the_first_version() {
     let dir = temp("steamcmd");
     let (rust, first) = (dir.join("rust"), dir.join("first"));
     let tools = |d: &Path| d.join("AntinomyModManager/tools/steamcmd");
+    const STEAMCMD_BIN: &str = if cfg!(windows) { "steamcmd.exe" } else { "steamcmd.sh" };
     write(dir.join("fake.rs"), FAKE_STEAMCMD.as_bytes());
-    let built = Command::new("rustc").args(["-O", "-o"]).arg(dir.join("steamcmd.exe")).arg(dir.join("fake.rs")).status().unwrap();
+    let built = Command::new("rustc").args(["-O", "-o"]).arg(dir.join(STEAMCMD_BIN)).arg(dir.join("fake.rs")).status().unwrap();
     assert!(built.success());
     for d in [&rust, &first] {
         fs::create_dir_all(tools(d)).unwrap();
         fs::create_dir_all(d.join("mod")).unwrap();
-        fs::copy(dir.join("steamcmd.exe"), tools(d).join("steamcmd.exe")).unwrap();
+        fs::copy(dir.join(STEAMCMD_BIN), tools(d).join(STEAMCMD_BIN)).unwrap();
     }
     let run = |id: &str, user: &str, stop: &Stop| {
         let said = Mutex::new(Vec::new());
@@ -225,9 +226,9 @@ fn steamcmd_downloads_match_the_first_version() {
         assert_eq!(run("100004", "", &stop).0, Ok(None));
         assert!(since.elapsed() < Duration::from_secs(10));
     });
-    fs::remove_file(tools(&rust).join("steamcmd.exe")).expect("it still runs");
+    fs::remove_file(tools(&rust).join(STEAMCMD_BIN)).expect("it still runs");
     // Already cancelled, so it must not even look for the program, which would get it from Valve
     assert_eq!(run("100004", "", &stop).0, Ok(None));
-    assert!(!tools(&rust).join("steamcmd.exe").exists());
+    assert!(!tools(&rust).join(STEAMCMD_BIN).exists());
     fs::remove_dir_all(dir).unwrap();
 }

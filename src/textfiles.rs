@@ -105,7 +105,14 @@ pub fn same_contents(a: &Path, b: &Path) -> Option<bool> {
     Some(fs::read(a).ok()? == fs::read(b).ok()?)
 }
 
-/// `rel` under `folder`, with the separators Windows uses.
+/// `rel` under `folder`, with the platform's path separators.
 pub fn join_rel(folder: &Path, rel: &str) -> PathBuf {
-    folder.join(rel.replace('/', "\\"))
+    #[cfg(windows)]
+    {
+        folder.join(rel.replace('/', "\\"))
+    }
+    #[cfg(not(windows))]
+    {
+        folder.join(rel.replace('\\', "/"))
+    }
 }

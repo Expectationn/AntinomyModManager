@@ -11,6 +11,7 @@ use antinomy::load_order;
 use antinomy::playsets::{filename, is_enabled, save_file};
 use antinomy::scan::Library;
 use slint::{ComponentHandle, Timer, TimerMode, Weak};
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use super::ui::{self, App};
@@ -92,9 +93,36 @@ fn write(job: &Job) -> Result<(), String> {
     load_order::apply(job.game, &job.data_path, &job.enabled, &job.library).map(|_| ())
 }
 
+#[cfg(windows)]
 fn clock() -> String {
     let t = unsafe { GetLocalTime() };
     format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond)
+}
+
+#[cfg(target_os = "linux")]
+fn clock() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
+    let ok = unsafe { !libc::localtime_r(&secs, tm.as_mut_ptr()).is_null() };
+    if ok {
+        let tm = unsafe { tm.assume_init() };
+        format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+    } else {
+        let s = secs.rem_euclid(86_400);
+        format!("{:02}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn clock() -> String {
+    let s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() % 86_400)
+        .unwrap_or(0);
+    format!("{:02}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
 }
 
 impl State {

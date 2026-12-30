@@ -9,7 +9,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
-use windows::Win32::System::SystemInformation::GetSystemTime;
 
 use crate::archive;
 use crate::paths::{normpath, without_extension};
@@ -54,10 +53,13 @@ impl Drop for Stage {
 const MAX_EXTRACTED_FILES: usize = 100_000;
 const MAX_EXTRACTED_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
-/// Walks an unpacked staging folder before moving anything into `mod_dir`: rejects symlinks and
-/// reparse points (such as NTFS junctions), and enforces file-count and total-byte safety caps.
+/// Walks an unpacked staging folder before moving anything into `mod_dir`: rejects symlinks,
+/// reparse points (such as NTFS junctions), and special files, and enforces file-count and
+/// total-byte safety caps.
 pub fn check_staged(root: &Path, max_files: usize, max_bytes: u64) -> Result<(), String> {
+    #[cfg(windows)]
     use std::os::windows::fs::MetadataExt;
+    #[cfg(windows)]
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
     const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -71,9 +73,18 @@ pub fn check_staged(root: &Path, max_files: usize, max_bytes: u64) -> Result<(),
             let path = entry.path();
             let entry_type = entry.file_type().map_err(|e| format!("could not inspect extracted files: {e}"))?;
             let meta = fs::symlink_metadata(&path).map_err(|e| format!("could not inspect extracted files: {e}"))?;
-            if entry_type.is_symlink() || meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            #[cfg(windows)]
+            let is_reparse = (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            #[cfg(not(windows))]
+            let is_reparse = false;
+            if entry_type.is_symlink() || meta.file_type().is_symlink() || is_reparse {
                 let rel = path.strip_prefix(root).unwrap_or(&path).display();
                 return Err(format!("it contains a symbolic link or reparse point ({rel})"));
+            }
+            #[cfg(not(windows))]
+            if !meta.is_file() && !meta.is_dir() {
+                let rel = path.strip_prefix(root).unwrap_or(&path).display();
+                return Err(format!("it contains a special file ({rel})"));
             }
             if meta.is_dir() {
                 todo.push(path);
@@ -174,12 +185,29 @@ pub fn install(archive: &Path, mod_dir: &Path, app_data: &Path, origin: &Map<Str
     Ok(installed)
 }
 
+/// Finds `descriptor.mod` inside `folder`, matching case-insensitively on Unix filesystems.
+fn descriptor_in(folder: &Path) -> Option<PathBuf> {
+    let exact = folder.join("descriptor.mod");
+    if exact.is_file() {
+        return Some(exact);
+    }
+    #[cfg(not(windows))]
+    if let Ok(entries) = fs::read_dir(folder) {
+        for e in entries.flatten() {
+            if e.file_name().to_string_lossy().eq_ignore_ascii_case("descriptor.mod") && e.path().is_file() {
+                return Some(e.path());
+            }
+        }
+    }
+    None
+}
+
 /// The folder of every mod below `dir`. One inside another mod belongs to that mod.
 fn find_mods(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut todo = vec![(0, dir.to_path_buf())];
     while let Some((depth, folder)) = todo.pop() {
-        if folder.join("descriptor.mod").is_file() || folder.join(".metadata").join("metadata.json").is_file() {
+        if descriptor_in(&folder).is_some() || folder.join(".metadata").join("metadata.json").is_file() {
             found.push((depth, folder.to_string_lossy().to_lowercase(), folder));
             continue;
         }
@@ -199,8 +227,7 @@ struct About {
 }
 
 fn describe(root: &Path) -> About {
-    let descriptor = root.join("descriptor.mod");
-    if descriptor.is_file() {
+    if let Some(descriptor) = descriptor_in(root) {
         let text = read_text(&descriptor).unwrap_or_default();
         // Cuts at a # inside quotes too, so that a mod keeps the folder name it always got
         let settings = text.lines().map(|l| l.split('#').next().unwrap_or("")).collect::<Vec<_>>().join("\n");
@@ -289,9 +316,33 @@ fn write_plain(file: &Path, text: &str) -> io::Result<()> {
     fs::write(file, text.replace('\n', "\r\n"))
 }
 
+/// Splits Unix epoch seconds into `(year, month, day, hour, minute, second)` in UTC.
+pub(crate) fn unix_to_utc(secs: u64) -> (i32, u8, u8, u8, u8, u8) {
+    let days = (secs / 86_400) as i64 + 719_468;
+    let rem = secs % 86_400;
+    let hour = (rem / 3_600) as u8;
+    let minute = ((rem % 3_600) / 60) as u8;
+    let second = (rem % 60) as u8;
+    let era = days.div_euclid(146_097);
+    let doe = days.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
+    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
+    let year = (y + i64::from(month <= 2)) as i32;
+    (year, month, day, hour, minute, second)
+}
+
+pub(crate) fn format_utc(secs: u64) -> String {
+    let (year, month, day, hour, minute, second) = unix_to_utc(secs);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 pub(crate) fn utc_now() -> String {
-    let t = unsafe { GetSystemTime() };
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    format_utc(secs)
 }
 
 // ---------------------------------------------------------------- repairing

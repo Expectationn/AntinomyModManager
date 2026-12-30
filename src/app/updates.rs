@@ -1,6 +1,7 @@
 //! Updating the app: the check, the download, and handing over to the new version's setup program.
 
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
@@ -46,13 +47,20 @@ pub fn wire(app: &App) {
     });
 }
 
-/// The folder the app is installed in. `None` for a copy that setup didn't put there.
+/// The folder the app is installed in. `None` on Linux or for a copy that setup didn't put there.
+#[cfg(windows)]
 fn installed_in() -> Option<PathBuf> {
     let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
     folder.join("uninstall.exe").is_file().then_some(folder)
 }
 
+#[cfg(not(windows))]
+fn installed_in() -> Option<PathBuf> {
+    None
+}
+
 /// Starts the setup program, which waits for this app to close and opens the new one.
+#[cfg(windows)]
 fn start_setup(setup: &Path, folder: &Path) -> std::io::Result<()> {
     let mut command = Command::new(setup);
     command.arg("--update").arg("--folder").arg(folder);
@@ -60,6 +68,11 @@ fn start_setup(setup: &Path, folder: &Path) -> std::io::Result<()> {
         command.current_dir(own);
     }
     command.spawn().map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn start_setup(_setup: &Path, _folder: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "automatic setup is only supported on Windows"))
 }
 
 impl State {

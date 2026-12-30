@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Antinomy Mod Manager
+Comment=Playsets, mods and mod tools for Paradox games
+Exec=AntinomyModManager
+Icon=antinomy-mod-manager
+Categories=Game;Utility;
+Terminal=false
+StartupWMClass=AntinomyModManager

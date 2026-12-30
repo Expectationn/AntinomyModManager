@@ -20,6 +20,27 @@ headless = []
 slint = { version = "1.19.1", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-femtovg", "renderer-software", "raw-window-handle-06"] }
 wry = "0.58.2"
 tao = "0.38.0"
+scraper = "0.29.0"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+dirs = "7"
+raw-window-handle = "0.6"
+rfd = { version = "0.18", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+ureq = { version = "3.6.1", default-features = false, features = ["native-tls", "gzip"] }
+aes = "0.9.4"
+ctr = "0.10.1"
+cbc = "0.2.1"
+sha2 = "0.11"
+sha1 = "0.10"
+getrandom = "0.4"
+base64 = "0.23"
+url = "2"
+indexmap = "2"
+# Release packages; unpacking is left to 7-Zip, which reads more formats
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(windows)'.dependencies]
 # Same versions wry uses, for the parts of WebView2 it does not wrap
 webview2-com = "0.39"
 windows-core = "0.62"
@@ -38,25 +59,21 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-scraper = "0.29.0"
-regex = "1"
-serde_json = { version = "1", features = ["preserve_order"] }
-dirs = "7"
-raw-window-handle = "0.6"
-rfd = { version = "0.18", default-features = false }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-ureq = { version = "3.6.1", default-features = false, features = ["native-tls", "gzip"] }
-aes = "0.9.4"
-ctr = "0.10.1"
-cbc = "0.2.1"
-url = "2"
-indexmap = "2"
-# Release packages; unpacking is left to tools/7z.exe, which reads more formats
-zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Same versions wry 0.58.2 uses, for WebKitGTK 4.1 APIs it does not wrap
+webkit2gtk = "3.1"
+gtk = "0.19"
+glib = "0.22"
+gio = "0.22"
+libc = "0.2"
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 
 [build-dependencies]
-winresource = "0.1"
 slint-build = "1.19.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 [profile.release]
 debug = false

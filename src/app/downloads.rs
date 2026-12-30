@@ -61,6 +61,15 @@ impl From {
     fn by_hand(self) -> bool {
         matches!(self, Self::MegaWindow | Self::Site(_))
     }
+
+    /// Whether downloads from this source can be paused and resumed.
+    fn can_pause(self) -> bool {
+        match self {
+            Self::SteamCmd => false,
+            Self::Mega => true,
+            Self::Browser | Self::MegaWindow | Self::Site(_) => cfg!(windows),
+        }
+    }
 }
 
 /// What to download, and what to record once it is installed.
@@ -355,7 +364,7 @@ impl State {
     fn pause_download(&mut self, app: &App, id: i32) {
         let Some(t) = self.downloads.by_id(id) else { return };
         let was = t.stage;
-        if !matches!(was, Stage::Queued | Stage::Downloading) || t.from == From::SteamCmd {
+        if !matches!(was, Stage::Queued | Stage::Downloading) || !t.from.can_pause() {
             return;
         }
         // Before the first data there is nothing to pause, so it goes back to waiting
@@ -674,7 +683,7 @@ impl State {
                         From::Site(site) => site.name,
                     }
                     .into(),
-                    can_pause: t.from != From::SteamCmd,
+                    can_pause: t.from.can_pause(),
                     state: match t.stage {
                         Stage::Queued => DownloadState::Queued,
                         Stage::Downloading => DownloadState::Running,

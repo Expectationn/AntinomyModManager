@@ -7,7 +7,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use regex::{NoExpand, Regex};
 use serde_json::Value;
+#[cfg(windows)]
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+#[cfg(windows)]
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
@@ -153,6 +155,7 @@ fn outer_descriptor(text: &str, slug: &str) -> String {
 }
 
 /// Zip files keep local times. Before 1980 there are none.
+#[cfg(windows)]
 fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
     const TO_1970: u64 = 116_444_736_000_000_000;
     let ticks = TO_1970 + (t.duration_since(UNIX_EPOCH).ok()?.as_nanos() / 100) as u64;
@@ -167,6 +170,30 @@ fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
         local.wYear, part(local.wMonth), part(local.wDay), part(local.wHour), part(local.wMinute), part(local.wSecond),
     )
     .ok()
+}
+
+/// Zip files keep local times. Before 1980 there are none.
+#[cfg(unix)]
+fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
+    let secs = i64::try_from(t.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()? as libc::time_t;
+    let mut local: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&secs, &mut local) }.is_null() {
+        return None;
+    }
+    let year = u16::try_from(local.tm_year + 1900).ok()?;
+    let month = u8::try_from(local.tm_mon + 1).ok()?;
+    let day = u8::try_from(local.tm_mday).ok()?;
+    let hour = u8::try_from(local.tm_hour).ok()?;
+    let minute = u8::try_from(local.tm_min).ok()?;
+    let second = u8::try_from(local.tm_sec.min(59)).ok()?;
+    zip::DateTime::from_date_and_time(year, month, day, hour, minute, second).ok()
+}
+
+#[cfg(not(any(windows, unix)))]
+fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
+    let secs = t.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let (year, month, day, hour, minute, second) = crate::install::unix_to_utc(secs);
+    zip::DateTime::from_date_and_time(u16::try_from(year).ok()?, month, day, hour, minute, second).ok()
 }
 
 /// Where a mod's files are, for opening one that a report names.

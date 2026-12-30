@@ -59,7 +59,16 @@ fn settings_match_the_first_version() {
         c.set_debug_mode(true);
         let folder = games::detect_data_folder(c.game());
         let load_order = c.load_order_file().unwrap().to_string_lossy().into_owned();
-        let load_order = load_order.strip_prefix(&folder).map_or(load_order.clone(), |rest| format!("<found on this PC>{rest}"));
+        let load_order = load_order.strip_prefix(&folder).map_or(load_order.clone(), |rest| {
+            #[cfg(windows)]
+            {
+                format!("<found on this PC>{rest}")
+            }
+            #[cfg(not(windows))]
+            {
+                format!("<found on this PC>{}", rest.replace('/', "\\"))
+            }
+        });
         let our_args = json!([c.launch_arguments(), c.visible_games(), load_order, c.adult_browser()]);
 
         let theirs_args = recorded(&format!("settings_{name}"), &first);
@@ -82,7 +91,10 @@ fn settings_match_the_first_version() {
 fn the_workshop_folder_is_kept_while_its_drive_is_away() {
     let dir = temp("workshop_folder");
     let steam = dir.join("steamapps");
-    let (binary, real) = (steam.join("common/Game/binaries/ck3.exe"), steam.join(r"workshop\content\1158310"));
+    let (binary, real) = (
+        steam.join("common").join("Game").join("binaries").join("ck3.exe"),
+        steam.join("workshop").join("content").join("1158310"),
+    );
     write(binary.clone(), b"x");
     fs::create_dir_all(&real).unwrap();
     let after_start = |workshop: &str| {
@@ -90,10 +102,13 @@ fn the_workshop_folder_is_kept_while_its_drive_is_away() {
         write(dir.join("config.json"), games.to_string().as_bytes());
         Config::load(&dir).paths().workshop
     };
-    let away = ('D'..='Z').map(|d| format!("{d}:\\")).find(|d| !Path::new(d).exists()).expect("an unused drive letter") + "Mods\\1158310";
     let other = dir.join("other").to_string_lossy().into_owned();
     let real = real.to_string_lossy().into_owned();
-    assert_eq!(after_start(&away), away);
+    #[cfg(windows)]
+    {
+        let away = ('D'..='Z').map(|d| format!("{d}:\\")).find(|d| !Path::new(d).exists()).expect("an unused drive letter") + "Mods\\1158310";
+        assert_eq!(after_start(&away), away);
+    }
     assert_eq!(after_start(""), real);
     assert_eq!(after_start(&other), real, "Steam moved it");
     fs::create_dir_all(&other).unwrap();
@@ -310,8 +325,40 @@ fn scans_and_load_orders_match_the_first_version() {
             mend_quotes(&first.join("data/mod/ugc_13.mod"));
             // This version doesn't write these for a scan
             let _ = fs::remove_dir_all(first.join("AntinomyModManager"));
+            #[cfg(not(windows))]
+            if g.uses_content_load {
+                // On Linux, `content_load.json` holds POSIX paths instead of Windows backslash paths.
+                let ours: Value = serde_json::from_str(&fs::read_to_string(rust.join("data/content_load.json")).unwrap()).unwrap();
+                let theirs: Value = serde_json::from_str(&fs::read_to_string(first.join("data/content_load.json")).unwrap()).unwrap();
+                assert_eq!(ours["enabledMods"].as_array().unwrap().len(), theirs["enabledMods"].as_array().unwrap().len());
+                assert_eq!(ours["disabledDLC"], theirs["disabledDLC"]);
+                assert_eq!(ours["enabledUGC"], theirs["enabledUGC"]);
+                for entry in ours["enabledMods"].as_array().unwrap() {
+                    let p = entry["path"].as_str().unwrap();
+                    assert!(p.starts_with('/') && !p.contains('\\'), "expected POSIX path in content_load.json: {p}");
+                }
+                fs::remove_file(rust.join("data/content_load.json")).unwrap();
+                fs::remove_file(first.join("data/content_load.json")).unwrap();
+            }
             assert_same_files(&rust, &first);
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+}
+
+#[test]
+fn proton_path_translation_helpers() {
+    assert_eq!(load_order::to_proton_path("/home/alice/.local/share/Steam/mods/1"), r"Z:\home\alice\.local\share\Steam\mods\1");
+    assert_eq!(load_order::to_proton_path(r"Z:\already\translated"), r"Z:\already\translated");
+    assert_eq!(load_order::to_proton_path("mod/relative"), "mod/relative");
+    #[cfg(windows)]
+    {
+        assert!(!load_order::is_proton_game(Path::new("/home/a/compatdata/3450310/pfx/drive_c/docs"), Some(Path::new("eu5.exe"))));
+    }
+    #[cfg(not(windows))]
+    {
+        assert!(load_order::is_proton_game(Path::new("/home/a/.local/share/Steam/steamapps/compatdata/3450310/pfx/drive_c/users/steamuser/Documents/Paradox Interactive/Europa Universalis V"), None));
+        assert!(load_order::is_proton_game(Path::new("/home/a/.local/share/Paradox Interactive/CK3"), Some(Path::new("/games/ck3.exe"))));
+        assert!(!load_order::is_proton_game(Path::new("/home/a/.local/share/Paradox Interactive/Crusader Kings III"), Some(Path::new("/games/binaries/ck3"))));
     }
 }

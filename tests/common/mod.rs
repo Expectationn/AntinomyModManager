@@ -11,6 +11,66 @@ pub fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// Finds a 7-Zip executable usable by tests on the current platform.
+pub fn seven_zip() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        Some(repo().join("tools/7z.exe"))
+    }
+    #[cfg(not(windows))]
+    {
+        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default();
+        for fallback in ["/usr/bin", "/usr/local/bin"] {
+            let p = PathBuf::from(fallback);
+            if !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+        for dir in dirs {
+            for bin in ["7zz", "7z", "7za"] {
+                let candidate = dir.join(bin);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Packs the contents of `from` into a `.zip` archive at `archive`.
+pub fn pack_zip(from: &Path, archive: &Path) {
+    if let Some(program) = seven_zip() {
+        let done = std::process::Command::new(program)
+            .current_dir(from)
+            .args(["a", "-tzip", "-r", "-bso0", "-bsp0"])
+            .arg(archive)
+            .arg("*")
+            .status()
+            .unwrap();
+        assert!(done.success(), "could not pack {}", archive.display());
+        return;
+    }
+    let mut writer = zip::ZipWriter::new(fs::File::create(archive).unwrap());
+    let mut todo = vec![from.to_path_buf()];
+    while let Some(dir) = todo.pop() {
+        for entry in fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            let rel = path.strip_prefix(from).unwrap().to_string_lossy().replace('\\', "/");
+            if path.is_dir() {
+                writer.add_directory(format!("{rel}/"), zip::write::SimpleFileOptions::default()).unwrap();
+                todo.push(path);
+            } else {
+                writer.start_file(rel, zip::write::SimpleFileOptions::default()).unwrap();
+                std::io::Write::write_all(&mut writer, &fs::read(&path).unwrap()).unwrap();
+            }
+        }
+    }
+    writer.finish().unwrap();
+}
+
 /// How a path can be written, with what stands for it in the recordings.
 fn spellings(dir: &Path) -> Vec<(String, &'static str)> {
     let dir = dir.to_string_lossy().into_owned();

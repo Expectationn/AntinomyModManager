@@ -53,7 +53,11 @@ fn finds_downloads_and_checks_a_release() {
         let asset = json!({ "name": name, "size": size, "digest": digest, "browser_download_url": format!("{site}/setup") });
         *latest.lock().unwrap() = (200, json!({ "tag_name": tag, "html_url": "https://github.com/x", "assets": [asset] }).to_string());
     };
-    let (name, digest) = ("AntinomyModManager-Setup-1.10.0.exe", format!("sha256:{SHA256}"));
+    #[cfg(not(target_os = "linux"))]
+    let name = "AntinomyModManager-Setup-1.10.0.exe";
+    #[cfg(target_os = "linux")]
+    let name = "AntinomyModManager-1.10.0-linux-x86_64.tar.gz";
+    let digest = format!("sha256:{SHA256}");
 
     assert_eq!(check_trial(&endpoint, "1.0.0"), Ok(None)); // nothing published
     publish("v1.10.0", name, SETUP.len(), &digest);
@@ -82,7 +86,17 @@ fn finds_downloads_and_checks_a_release() {
     publish("v1.10.0", "source.zip", 5, &digest);
     assert!(check_trial(&endpoint, "1.9.0").unwrap_err().contains("isn't there yet"));
     publish("v1.10.0", name, SETUP.len(), "");
+    #[cfg(not(target_os = "linux"))]
     assert!(check_trial(&endpoint, "1.9.0").is_err());
+    #[cfg(target_os = "linux")]
+    {
+        // Linux opens the release page rather than self-executing, so an absent digest still reports the release,
+        // while `download()` refuses to save an unverified file and malformed digests are rejected.
+        let no_digest = check_trial(&endpoint, "1.9.0").unwrap().unwrap();
+        assert!(download(&no_digest, &dir, &|_| true).is_err());
+        publish("v1.10.0", name, SETUP.len(), "sha256:nothex");
+        assert!(check_trial(&endpoint, "1.9.0").is_err());
+    }
     publish("newest", name, SETUP.len(), &digest);
     assert!(check_trial(&endpoint, "1.9.0").is_err());
     *latest.lock().unwrap() = (403, String::new());
@@ -93,15 +107,23 @@ fn finds_downloads_and_checks_a_release() {
 #[test]
 fn validates_github_release_urls() {
     const FALLBACK: &str = "https://github.com/Expectationn/AntinomyModManager/releases/latest";
+    #[cfg(not(target_os = "linux"))]
+    const ASSET_NAME: &str = "AntinomyModManager-Setup-1.10.0.exe";
+    #[cfg(target_os = "linux")]
+    const ASSET_NAME: &str = "AntinomyModManager-1.10.0-linux-x86_64.tar.gz";
+    #[cfg(not(target_os = "linux"))]
     const GOOD_DOWNLOAD: &str =
         "https://github.com/Expectationn/AntinomyModManager/releases/download/v1.10.0/AntinomyModManager-Setup-1.10.0.exe";
+    #[cfg(target_os = "linux")]
+    const GOOD_DOWNLOAD: &str =
+        "https://github.com/Expectationn/AntinomyModManager/releases/download/v1.10.0/AntinomyModManager-1.10.0-linux-x86_64.tar.gz";
     const GOOD_PAGE: &str = "https://github.com/Expectationn/AntinomyModManager/releases/tag/v1.10.0";
     let digest = format!("sha256:{}", "a".repeat(64));
     let payload = |download_url: &str, html_url: Option<&str>| {
         let mut body = json!({
             "tag_name": "v1.10.0",
             "assets": [{
-                "name": "AntinomyModManager-Setup-1.10.0.exe",
+                "name": ASSET_NAME,
                 "size": 1024,
                 "digest": digest,
                 "browser_download_url": download_url,
@@ -115,6 +137,21 @@ fn validates_github_release_urls() {
 
     let ok = parse_release(&payload(GOOD_DOWNLOAD, Some(GOOD_PAGE)), "1.9.0").unwrap().unwrap();
     assert_eq!(ok.page, GOOD_PAGE);
+
+    #[cfg(target_os = "linux")]
+    {
+        let appimage = json!({
+            "tag_name": "v1.10.0",
+            "html_url": GOOD_PAGE,
+            "assets": [{
+                "name": "AntinomyModManager-1.10.0-x86_64.AppImage",
+                "size": 2048,
+                "browser_download_url": "https://github.com/Expectationn/AntinomyModManager/releases/download/v1.10.0/AntinomyModManager-1.10.0-x86_64.AppImage",
+            }]
+        })
+        .to_string();
+        assert_eq!(parse_release(&appimage, "1.9.0").unwrap().unwrap().page, GOOD_PAGE);
+    }
 
     for bad_download in [
         "https://evil.example.com/AntinomyModManager-Setup-1.10.0.exe",

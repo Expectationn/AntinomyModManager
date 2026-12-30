@@ -14,7 +14,7 @@ use antinomy::scan::{scan_mod_directory, ModInfo, TrackedMods};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use common::{assert_same_files, copy_tree, recorded, repo, temp, write};
+use common::{assert_same_files, copy_tree, pack_zip, recorded, seven_zip, temp, write};
 
 /// Where each copy keeps things: the app's data in `AntinomyModManager`, mods in `docs/mod`.
 fn app(side: &Path) -> PathBuf {
@@ -106,16 +106,39 @@ fn fill(dir: &Path, files: Files) {
 
 /// Packs the contents of `from`, or returns false if the program for that type isn't installed.
 fn pack(from: &Path, archive: &Path) -> bool {
-    let rar = Path::new(r"C:\Program Files\WinRAR\Rar.exe");
-    let (program, args): (PathBuf, &[&str]) = match archive.extension().unwrap().to_str().unwrap() {
-        "rar" if !rar.is_file() => return false,
-        "rar" => (rar.into(), &["a", "-r", "-inul"]),
-        "7z" => (repo().join("tools/7z.exe"), &["a", "-r", "-bso0", "-bsp0"]),
-        _ => (repo().join("tools/7z.exe"), &["a", "-tzip", "-r", "-bso0", "-bsp0"]),
-    };
-    let done = Command::new(program).current_dir(from).args(args).arg(archive).arg("*").status().unwrap();
-    assert!(done.success(), "could not pack {}", archive.display());
-    true
+    let ext = archive.extension().unwrap().to_str().unwrap();
+    #[cfg(windows)]
+    {
+        let rar = Path::new(r"C:\Program Files\WinRAR\Rar.exe");
+        let (program, args): (PathBuf, &[&str]) = match ext {
+            "rar" if !rar.is_file() => return false,
+            "rar" => (rar.into(), &["a", "-r", "-inul"]),
+            "7z" => (seven_zip().unwrap(), &["a", "-r", "-bso0", "-bsp0"]),
+            _ => {
+                pack_zip(from, archive);
+                return true;
+            }
+        };
+        let done = Command::new(program).current_dir(from).args(args).arg(archive).arg("*").status().unwrap();
+        assert!(done.success(), "could not pack {}", archive.display());
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        match ext {
+            "rar" => false,
+            "7z" => {
+                let Some(program) = seven_zip() else { return false };
+                let done = Command::new(program).current_dir(from).args(["a", "-r", "-bso0", "-bsp0"]).arg(archive).arg("*").status().unwrap();
+                assert!(done.success(), "could not pack {}", archive.display());
+                true
+            }
+            _ => {
+                pack_zip(from, archive);
+                true
+            }
+        }
+    }
 }
 
 /// Installs the archives one after another and compares every file with the first version's.
@@ -239,19 +262,29 @@ fn staged_safety_checks_reject_links_and_bombs() {
     assert!(install::check_staged(&stage, 1, 100).unwrap_err().contains("more than 1 files"));
     assert!(install::check_staged(&stage, 10, 5).unwrap_err().contains("more than 5 bytes"));
 
-    // NTFS directory junctions can be created without Administrator privileges.
     let junction = stage.join("m").join("escape");
-    let status = Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(&junction)
-        .arg(&outside)
-        .status()
-        .unwrap();
-    assert!(status.success(), "mklink /J failed");
+    #[cfg(windows)]
+    {
+        // NTFS directory junctions can be created without Administrator privileges.
+        let status = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&outside)
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J failed");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, &junction).unwrap();
+    }
 
     let err = install::check_staged(&stage, 100, 10_000).unwrap_err();
     assert!(err.contains("symbolic link or reparse point"), "{err}");
+    #[cfg(windows)]
     fs::remove_dir(&junction).unwrap();
+    #[cfg(unix)]
+    fs::remove_file(&junction).unwrap();
     assert!(outside.join("secret.txt").is_file());
     fs::remove_dir_all(dir).unwrap();
 }
@@ -275,10 +308,14 @@ fn an_archive_cannot_write_outside_the_mod_folder() {
 
 #[test]
 fn a_password_is_reported_instead_of_waited_for() {
+    let Some(seven_zip) = seven_zip() else {
+        eprintln!("SKIPPED: 7-Zip is not installed");
+        return;
+    };
     let dir = temp("password");
     write(dir.join("m/descriptor.mod"), b"name=\"M\"\n");
     for (archive, options) in [("a.zip", "-mx=1"), ("b.7z", "-mx=1"), ("c.7z", "-mhe=on")] {
-        let done = Command::new(repo().join("tools/7z.exe"))
+        let done = Command::new(&seven_zip)
             .current_dir(&dir)
             .args(["a", "-bso0", "-bsp0", "-psecret", options, archive, "m"])
             .status()
@@ -293,11 +330,13 @@ fn a_password_is_reported_instead_of_waited_for() {
 }
 
 /// Opens a file the way a running game does, so it cannot be moved or deleted.
+#[cfg(windows)]
 fn hold(file: &Path) -> fs::File {
     use std::os::windows::fs::OpenOptionsExt;
     fs::OpenOptions::new().read(true).share_mode(1).open(file).unwrap()
 }
 
+#[cfg(windows)]
 #[test]
 fn a_mod_in_use_is_left_whole() {
     let dir = temp("in_use");
@@ -402,6 +441,13 @@ fn repairs_match_the_first_version() {
     assert_eq!(json!(results), theirs);
     let failed: Vec<_> = results.iter().filter(|(_, ok)| !ok).map(|(f, _)| f.as_str()).collect();
     assert_eq!(failed, ["lost.mod", "ugc_444.mod"]);
+    #[cfg(not(windows))]
+    {
+        // On case-sensitive Linux filesystems, `Thumbnail.png` keeps its actual case instead of matching `thumbnail.png`.
+        let ugc_222 = mods(&first).join("ugc_222.mod");
+        let text = fs::read_to_string(&ugc_222).unwrap();
+        fs::write(&ugc_222, text.replace("picture=\"thumbnail.png\"", "picture=\"Thumbnail.png\"")).unwrap();
+    }
     assert_same_files(&rust, &first);
 
     // Every repaired mod is found afterwards, and repairing again changes nothing

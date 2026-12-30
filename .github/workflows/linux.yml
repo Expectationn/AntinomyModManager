@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - linux-port
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build and runtime dependencies
+        run: |
+          sudo apt-get update
+          # Note: install libfuse2 (not legacy `fuse`, which conflicts with fuse3 on Ubuntu 22.04).
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libssl-dev \
+            pkg-config \
+            libfontconfig1-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libegl1-mesa-dev \
+            p7zip-full \
+            xvfb \
+            libfuse2 \
+            file \
+            desktop-file-utils \
+            python3 \
+            curl \
+            ca-certificates
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Validate desktop file and packaging scripts
+        run: |
+          desktop-file-validate linux/antinomy-mod-manager.desktop
+          bash -n linux/package_linux.sh linux/install.sh linux/uninstall.sh
+
+      - name: Check all targets (release)
+        run: cargo check --release --all-targets
+
+      - name: Run test suite (release)
+        run: cargo test --release
+
+      - name: Build and smoke-test headless binary
+        run: |
+          cargo build --features headless --target-dir target/headless
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          printf 'wait 150\nshot %s/smoke.png\nquit\n' "$SMOKE_DIR" | timeout 60s env \
+            ANTINOMY_APP_DATA="$SMOKE_DIR" \
+            SLINT_BACKEND=winit-software \
+            xvfb-run -a target/headless/debug/AntinomyModManager
+          test -s "${SMOKE_DIR}/smoke.png"
+          if [ -e "${SMOKE_DIR}/crash.log" ]; then
+            echo "Unexpected crash.log produced during headless smoke check:" >&2
+            cat "${SMOKE_DIR}/crash.log" >&2
+            exit 1
+          fi
+
+      - name: Package Linux tarball and AppImage
+        run: |
+          bash linux/package_linux.sh
+          (cd dist && sha256sum -c SHA256SUMS-linux.txt)
+
+      - name: Smoke-test install.sh, uninstall.sh, and AppImage structure
+        run: |
+          TEST_ROOT="$(mktemp -d)"
+          trap 'rm -rf "$TEST_ROOT"' EXIT
+          export HOME="${TEST_ROOT}/home"
+          export XDG_DATA_HOME="${HOME}/.local/share"
+          mkdir -p "$HOME" "${XDG_DATA_HOME}/AntinomyModManager"
+          printf '{"keep":true}\n' > "${XDG_DATA_HOME}/AntinomyModManager/playsets.json"
+
+          TARBALL=(dist/AntinomyModManager-*-linux-x86_64.tar.gz)
+          APPIMAGE=(dist/AntinomyModManager-*-x86_64.AppImage)
+          test -f "${TARBALL[0]}"
+          test -x "${APPIMAGE[0]}"
+
+          # Extract tarball and run user-local install.sh
+          mkdir -p "${TEST_ROOT}/unpacked"
+          tar -xzf "${TARBALL[0]}" -C "${TEST_ROOT}/unpacked"
+          PKG_DIR="$(find "${TEST_ROOT}/unpacked" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+
+          bash "${PKG_DIR}/install.sh"
+
+          test -x "${XDG_DATA_HOME}/antinomy-mod-manager/AntinomyModManager"
+          test -L "${HOME}/.local/bin/AntinomyModManager"
+          test -x "${HOME}/.local/bin/AntinomyModManager"
+          test -f "${XDG_DATA_HOME}/antinomy-mod-manager/LICENSE.txt"
+          test -f "${XDG_DATA_HOME}/antinomy-mod-manager/THIRD_PARTY_LICENSES.md"
+          test -f "${XDG_DATA_HOME}/icons/hicolor/256x256/apps/antinomy-mod-manager.png"
+          test -f "${XDG_DATA_HOME}/applications/antinomy-mod-manager.desktop"
+          desktop-file-validate "${XDG_DATA_HOME}/applications/antinomy-mod-manager.desktop"
+          grep -Fq "Exec=${XDG_DATA_HOME}/antinomy-mod-manager/AntinomyModManager" \
+            "${XDG_DATA_HOME}/applications/antinomy-mod-manager.desktop"
+
+          # Uninstall and confirm clean removal without touching user data
+          bash "${PKG_DIR}/uninstall.sh"
+
+          test ! -e "${HOME}/.local/bin/AntinomyModManager"
+          test ! -e "${XDG_DATA_HOME}/antinomy-mod-manager/AntinomyModManager"
+          test ! -e "${XDG_DATA_HOME}/antinomy-mod-manager/LICENSE.txt"
+          test ! -e "${XDG_DATA_HOME}/antinomy-mod-manager/THIRD_PARTY_LICENSES.md"
+          test ! -e "${XDG_DATA_HOME}/icons/hicolor/256x256/apps/antinomy-mod-manager.png"
+          test ! -e "${XDG_DATA_HOME}/applications/antinomy-mod-manager.desktop"
+          test ! -d "${XDG_DATA_HOME}/antinomy-mod-manager"
+          test -f "${XDG_DATA_HOME}/AntinomyModManager/playsets.json"
+          grep -Fq '{"keep":true}' "${XDG_DATA_HOME}/AntinomyModManager/playsets.json"
+
+          # Verify AppImage extracts cleanly and contains expected layout
+          mkdir -p "${TEST_ROOT}/appimage_check"
+          (
+            cd "${TEST_ROOT}/appimage_check"
+            "${GITHUB_WORKSPACE}/${APPIMAGE[0]}" --appimage-extract >/dev/null
+          )
+          test -x "${TEST_ROOT}/appimage_check/squashfs-root/AppRun"
+          test -x "${TEST_ROOT}/appimage_check/squashfs-root/usr/bin/AntinomyModManager"
+          test -f "${TEST_ROOT}/appimage_check/squashfs-root/antinomy-mod-manager.desktop"
+          test -f "${TEST_ROOT}/appimage_check/squashfs-root/antinomy-mod-manager.png"
+          test -f "${TEST_ROOT}/appimage_check/squashfs-root/usr/share/doc/antinomy-mod-manager/LICENSE.txt"
+          test -f "${TEST_ROOT}/appimage_check/squashfs-root/usr/share/doc/antinomy-mod-manager/THIRD_PARTY_LICENSES.md"
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: antinomy-linux-x86_64
+          path: |
+            dist/AntinomyModManager-*-linux-x86_64.tar.gz
+            dist/AntinomyModManager-*-x86_64.AppImage
+            dist/SHA256SUMS-linux.txt
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run main test suite (release)
+        run: cargo test --release
+
+      - name: Run installer test suite
+        run: cargo test --manifest-path installer/Cargo.toml

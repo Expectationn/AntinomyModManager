@@ -12,7 +12,7 @@ use antinomy::signature;
 use antinomy::sites;
 use serde_json::{json, Map, Value};
 
-use common::{repo, temp, write};
+use common::{pack_zip, temp, write};
 
 #[test]
 fn sites_are_on_until_switched_off_and_stay_that_way() {
@@ -46,8 +46,7 @@ fn installed_mods_remember_their_site() {
     for (name, origin) in origins {
         write(dir.join("in/descriptor.mod"), format!("name=\"{name}\"\nversion=\"1\"\n").as_bytes());
         let archive = dir.join(format!("{name}.zip"));
-        let packed = std::process::Command::new(repo().join("tools/7z.exe")).arg("a").arg(&archive).arg(dir.join("in")).output().unwrap();
-        assert!(packed.status.success());
+        pack_zip(&dir.join("in"), &archive);
         install(&archive, &mods, &app, &origin).unwrap();
     }
     let target = ScanTarget { game: "ck3", mod_dir: mods.clone(), workshop_dir: String::new(), steam_app_id: String::new(), app_data: app };

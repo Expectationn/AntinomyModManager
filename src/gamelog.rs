@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::{json, Value};
-use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA1_ALG_HANDLE};
+use sha1::{Digest, Sha1};
 
 use crate::pyjson::{dumps, unique_tmp, Layout};
 use crate::textfiles::lines;
@@ -117,9 +117,7 @@ pub fn read(file: &Path) -> io::Result<Vec<Entry>> {
 
 /// How the list of seen entries names a message.
 pub fn id(message: &str) -> String {
-    let mut hash = [0u8; 20];
-    let status = unsafe { BCryptHash(BCRYPT_SHA1_ALG_HANDLE, None, message.as_bytes(), &mut hash) };
-    assert!(status.is_ok(), "Windows could not calculate SHA-1: {status:?}");
+    let hash = Sha1::digest(message.as_bytes());
     hash[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
