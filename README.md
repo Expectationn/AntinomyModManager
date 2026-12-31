@@ -15,6 +15,7 @@ A launcher bringing streamlined mod downloading and installing from third-party 
 - Make, rename, duplicate and delete playsets for each game.
 - Reorder mods by dragging, turn them on or off, and undo or redo changes.
 - Import playsets from the Paradox Launcher, and export your own to share.
+- Freeze Steam Workshop mods in a playset (or selected mods) into local snapshots so automatic Steam updates can't break an ongoing campaign, and unfreeze anytime to switch back and reclaim disk space.
 - Changes are saved to the game's load order right away. Launch the game from the app, with debug mode if you want it.
 
 ### Downloading and installing
