@@ -8,6 +8,7 @@ pub mod creator;
 pub mod description;
 pub mod diff;
 pub mod editor;
+pub mod freeze;
 pub mod gamelog;
 pub mod games;
 pub mod install;
