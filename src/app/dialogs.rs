@@ -36,6 +36,10 @@ pub enum Pending {
     ChooseMod,
     /// Copy the texts of one language of a mod to others.
     SyncTexts { file: String, source: &'static str, targets: Vec<String> },
+    /// Freeze live Steam Workshop mods into local campaign snapshots.
+    Freeze(Vec<String>),
+    /// Unfreeze frozen local snapshots back to live Steam Workshop mods.
+    Unfreeze(Vec<String>),
 }
 
 /// The Add Mods dialog's list.
@@ -118,6 +122,12 @@ impl State {
         self.pending = Some(pending);
         self.open_dialog(app, DialogKind::Confirm, title, message, confirm);
         app.global::<ui::Dialogs>().set_danger(true);
+    }
+
+    /// Asks before a non-destructive action (such as freezing a playset).
+    pub fn ask_confirm(&mut self, app: &App, pending: Pending, title: &str, message: &str, confirm: &str) {
+        self.pending = Some(pending);
+        self.open_dialog(app, DialogKind::Confirm, title, message, confirm);
     }
 
     pub fn ask_name(&mut self, app: &App, pending: Pending, title: &str, message: &str, suggestion: &str, confirm: &str) {
@@ -258,6 +268,8 @@ impl State {
             Some(Pending::UnsubscribeInSteam { id, title, .. }) => self.unsubscribe_in_steam(app, &id, &title),
             Some(Pending::Compatch(playset)) => self.make_compatch(app, playset),
             Some(Pending::ClearLog) => self.clear_log(app),
+            Some(Pending::Freeze(files)) => self.freeze_mods(app, files),
+            Some(Pending::Unfreeze(files)) => self.unfreeze_mods(app, files),
             Some(Pending::SyncTexts { file, source, targets }) => self.sync_texts(app, &file, source, targets),
             Some(Pending::Games | Pending::ChooseMod) | None => {}
         }

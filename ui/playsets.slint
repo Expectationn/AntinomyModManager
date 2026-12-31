@@ -10,6 +10,7 @@ export struct PlaysetRow {
     meta: string,
     enabled: bool,
     missing: bool,
+    frozen: bool,
     selected: bool,
     first: bool,
     last: bool,
@@ -33,6 +34,9 @@ export global Playsets {
     in property <string> redo-tip;
     in property <bool> can-undo;
     in property <bool> can-redo;
+    in property <bool> has-frozen;
+    in property <bool> selected-freezable;
+    in property <bool> selected-frozen;
     in property <string> status: "Ready";
     in property <bool> status-error;
     in property <string> save-text: "Auto-save active";
@@ -53,6 +57,8 @@ export global Playsets {
     callback delete;
     callback import-file;
     callback export-file;
+    callback freeze-playset;
+    callback unfreeze-playset;
     callback add-mods;
     callback install;
 
@@ -76,6 +82,8 @@ export global Playsets {
     callback select-all;
     callback enable-selected(bool);
     callback toggle-selected;
+    callback freeze-selected;
+    callback unfreeze-selected;
     callback remove-selected;
     callback move-selected(Edge);
     callback move-cursor(bool, bool);
@@ -169,6 +177,7 @@ component RowCard inherits Rectangle {
                         vertical-alignment: center;
                     }
                     if root.item.missing: Badge { text: "Missing on Disk"; tint: #ef4444; text-color: Theme.bad; }
+                    if root.item.frozen: Badge { text: "Frozen"; tint: #38bdf8; text-color: #7dd3fc; }
                 }
                 Text { text: root.item.meta; color: Theme.faint; font-size: 12px; overflow: elide; }
             }
@@ -335,6 +344,8 @@ export component PlaysetsPage inherits FocusScope {
                 IconButton { icon: Icons.copy; tip: "Duplicate this playset"; clicked => { Playsets.duplicate(); } }
                 IconButton { icon: Icons.download; tip: "Import a playset from a JSON file (Antinomy or Paradox Launcher export)"; clicked => { Playsets.import-file(); } }
                 IconButton { icon: Icons.upload; tip: "Export this playset to a JSON file you can share"; clicked => { Playsets.export-file(); } }
+                IconButton { icon: Icons.lock; enabled: !Mods.busy; tip: "Freeze enabled Steam Workshop mods in this playset so automatic updates won't break your campaign"; clicked => { Playsets.freeze-playset(); } }
+                if Playsets.has-frozen: IconButton { icon: Icons.unlock; enabled: !Mods.busy; tip: "Unfreeze this playset (switch back to live Steam Workshop mods and delete unused snapshots)"; clicked => { Playsets.unfreeze-playset(); } }
                 IconButton { icon: Icons.trash; tip: "Delete this playset"; danger: true; clicked => { Playsets.delete(); } }
             }
             Text { text: "  " + Playsets.counts; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; overflow: elide; }
@@ -380,6 +391,8 @@ export component PlaysetsPage inherits FocusScope {
                 PushButton { text: "Disable"; clicked => { Playsets.enable-selected(false); } }
                 PushButton { text: "Move to Top"; tip: "Alt+Home"; clicked => { Playsets.move-selected(Edge.top); } }
                 PushButton { text: "Move to Bottom"; tip: "Alt+End"; clicked => { Playsets.move-selected(Edge.bottom); } }
+                if Playsets.selected-freezable: PushButton { text: "Freeze"; icon: Icons.lock; has-icon: true; enabled: !Mods.busy; tip: "Lock selected Steam Workshop mods to their current version"; clicked => { Playsets.freeze-selected(); } }
+                if Playsets.selected-frozen: PushButton { text: "Unfreeze"; icon: Icons.unlock; has-icon: true; enabled: !Mods.busy; tip: "Restore selected frozen mods back to live Steam Workshop versions"; clicked => { Playsets.unfreeze-selected(); } }
                 PushButton { text: "Remove"; kind: ButtonKind.danger; tip: "Remove from this playset (Delete). Files stay on disk."; clicked => { Playsets.remove-selected(); } }
                 PushButton { text: "Clear"; tip: "Esc"; clicked => { Playsets.clear-selection(); } }
             }

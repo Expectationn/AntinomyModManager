@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use antinomy::editor::{Filter, Outcome};
+use antinomy::freeze;
 use antinomy::load_order;
 use antinomy::paths::{normpath, without_extension};
 use antinomy::scan::ModInfo;
@@ -77,6 +78,18 @@ pub fn wire(app: &App) {
             });
         });
     });
+    p.on_freeze_playset(|| {
+        with(|s, app| {
+            let enabled = s.editor.playsets.enabled();
+            s.ask_freeze(app, &enabled, false);
+        });
+    });
+    p.on_unfreeze_playset(|| {
+        with(|s, app| {
+            let all: Vec<String> = s.editor.playsets.mods().iter().map(|m| antinomy::playsets::filename(m).to_owned()).collect();
+            s.ask_unfreeze(app, &all, false);
+        });
+    });
     p.on_add_mods(|| {
         with(|s, app| {
             // Look again first, so mods just copied into the folder are offered too
@@ -149,6 +162,18 @@ pub fn wire(app: &App) {
     });
     p.on_enable_selected(|on| edit(move |s| changed(s.editor.enable_selected(on))));
     p.on_toggle_selected(|| edit(|s| changed(s.editor.toggle_selected())));
+    p.on_freeze_selected(|| {
+        with(|s, app| {
+            let files = s.editor.selection();
+            s.ask_freeze(app, &files, true);
+        });
+    });
+    p.on_unfreeze_selected(|| {
+        with(|s, app| {
+            let files = s.editor.selection();
+            s.ask_unfreeze(app, &files, true);
+        });
+    });
     p.on_remove_selected(|| {
         with(|s, app| s.ask_remove(app, s.editor.selection()));
     });
@@ -278,6 +303,7 @@ impl State {
                     meta: describe(r.file, r.info).into(),
                     enabled: r.enabled,
                     missing: self.scanned && !r.info.is_some_and(|i| i.is_path_valid),
+                    frozen: r.info.is_some_and(|i| i.frozen_from.is_some()),
                     selected: r.selected,
                     first: r.number == 1,
                     last: r.number == total,
@@ -296,6 +322,22 @@ impl State {
             "No mods in this playset match your search or filter."
         }.into());
         p.set_filter(self.editor.filter as i32);
+        let has_frozen = self
+            .editor
+            .playsets
+            .mods()
+            .iter()
+            .any(|m| self.library.get(antinomy::playsets::filename(m)).is_some_and(|i| i.frozen_from.is_some()));
+        let selected_files = self.editor.selection();
+        let selected_freezable = selected_files
+            .iter()
+            .any(|f| self.library.get(f).is_some_and(freeze::is_freezable));
+        let selected_frozen = selected_files
+            .iter()
+            .any(|f| self.library.get(f).is_some_and(|i| i.frozen_from.is_some()));
+        p.set_has_frozen(has_frozen);
+        p.set_selected_freezable(selected_freezable);
+        p.set_selected_frozen(selected_frozen);
         p.set_selected(self.editor.selected_count() as i32);
 
         let names = self.editor.playsets.names();
@@ -349,6 +391,205 @@ impl State {
             self.mark_changed(app);
         }
         self.refresh_playsets(app);
+    }
+
+    fn ask_freeze(&mut self, app: &App, candidates: &[String], from_selection: bool) {
+        if self.job.running {
+            return;
+        }
+        if self.config.mod_folder().is_none() {
+            return self.message(app, "Cannot Freeze", "The game data folder is not set. Choose it in Settings.", true);
+        }
+        let targets: Vec<&ModInfo> = candidates
+            .iter()
+            .filter_map(|f| self.library.get(f))
+            .filter(|m| freeze::is_freezable(m))
+            .collect();
+        let playset = self.editor.playsets.active().to_owned();
+        if targets.is_empty() {
+            let msg = if from_selection {
+                "None of the selected mods are live Steam Workshop mods.\n\nNon-Steam and frozen mods are already never auto-updated."
+                    .to_owned()
+            } else {
+                format!(
+                    "Every enabled mod in '{playset}' is already local or frozen.\n\n\
+                     Antinomy never auto-updates non-Steam mods, so this playset is already protected from automatic updates."
+                )
+            };
+            return self.message(app, "Already Protected", &msg, false);
+        }
+        let bytes: u64 = targets
+            .iter()
+            .filter_map(|m| m.content_folder.as_deref())
+            .map(freeze::folder_size)
+            .sum();
+        let size = freeze::format_bytes(bytes);
+        let n = targets.len();
+        let what = if n == 1 {
+            format!("'{}'", targets[0].name)
+        } else if from_selection {
+            format!("{n} selected Steam Workshop mods")
+        } else {
+            format!("{n} enabled Steam Workshop mods in '{playset}'")
+        };
+        let files: Vec<String> = targets.iter().map(|m| m.filename.clone()).collect();
+        let message = format!(
+            "Freeze {what} (~{size})?\n\n\
+             Antinomy will copy their current files into local frozen snapshots and switch this playset to use them, \
+             so Steam automatic updates won't break your campaign.\n\n\
+             Your Steam Workshop subscriptions stay untouched, and you can Unfreeze anytime to switch back and reclaim disk space."
+        );
+        self.ask_confirm(app, Pending::Freeze(files), "Freeze Mods for Campaign", &message, "Freeze");
+    }
+
+    fn ask_unfreeze(&mut self, app: &App, candidates: &[String], from_selection: bool) {
+        if self.job.running {
+            return;
+        }
+        let targets: Vec<&ModInfo> = candidates
+            .iter()
+            .filter_map(|f| self.library.get(f))
+            .filter(|m| m.frozen_from.is_some())
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let used_elsewhere = self.editor.playsets.used_in_other_playsets();
+        let bytes: u64 = targets
+            .iter()
+            .filter(|m| !used_elsewhere.contains(&m.filename.to_lowercase()))
+            .filter_map(|m| m.content_folder.as_deref())
+            .map(freeze::folder_size)
+            .sum();
+        let n = targets.len();
+        let playset = self.editor.playsets.active().to_owned();
+        let what = if n == 1 {
+            format!("'{}'", targets[0].name)
+        } else if from_selection {
+            format!("{n} selected frozen mods")
+        } else {
+            format!("{n} frozen mods in '{playset}'")
+        };
+        let disk = if bytes > 0 {
+            format!(" and delete unused local snapshots (freeing ~{})", freeze::format_bytes(bytes))
+        } else {
+            " (shared snapshots still used by other playsets will be kept)".to_owned()
+        };
+        let files: Vec<String> = targets.iter().map(|m| m.filename.clone()).collect();
+        let message = format!(
+            "Unfreeze {what}?\n\nThis switches the playset back to your live Steam Workshop mods{disk}."
+        );
+        self.ask(app, Pending::Unfreeze(files), "Unfreeze Mods", &message, "Unfreeze");
+    }
+
+    pub fn freeze_mods(&mut self, app: &App, files: Vec<String>) {
+        let Some(mod_dir) = self.config.mod_folder() else {
+            return self.message(app, "Freeze Failed", "The game data folder is not set. Choose it in Settings.", true);
+        };
+        let targets: Vec<ModInfo> = files
+            .iter()
+            .filter_map(|f| self.library.get(f))
+            .filter(|m| freeze::is_freezable(m))
+            .cloned()
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let game = self.config.game().id;
+        let playset = self.editor.playsets.active().to_owned();
+        let playset_for_job = playset.clone();
+        let status = format!("Freezing {} Workshop mod(s)…", targets.len());
+        self.set_status(app, &status, false);
+        self.start_job(
+            app,
+            &status,
+            move || freeze::freeze_mods(&targets, game, &playset_for_job, &mod_dir),
+            move |s, app, result| match result {
+                Ok(done) => {
+                    let swaps: Vec<(String, String)> = done
+                        .frozen
+                        .iter()
+                        .map(|f| (f.original_file.clone(), f.frozen_file.clone()))
+                        .collect();
+                    if s.config.game().id == game && s.editor.playsets.active() == playset {
+                        s.editor.playsets.replace_in_active(&swaps);
+                        s.editor.clear_selection();
+                        s.mark_changed(app);
+                        s.flush();
+                        s.refresh_playsets(app);
+                    }
+                    let msg = format!(
+                        "Froze {} mod(s) ({}) — protected from Steam auto-updates.",
+                        done.frozen.len(),
+                        freeze::format_bytes(done.total_bytes)
+                    );
+                    s.set_status(app, &msg, false);
+                    s.mods_status(app, &msg, false);
+                }
+                Err(e) => {
+                    s.set_status(app, &e, true);
+                    s.mods_status(app, &e, true);
+                    s.message(app, "Freeze Failed", &e, true);
+                }
+            },
+        );
+    }
+
+    pub fn unfreeze_mods(&mut self, app: &App, files: Vec<String>) {
+        let Some(mod_dir) = self.config.mod_folder() else {
+            return self.message(app, "Unfreeze Failed", "The game data folder is not set. Choose it in Settings.", true);
+        };
+        let targets: Vec<ModInfo> = files
+            .iter()
+            .filter_map(|f| self.library.get(f))
+            .filter(|m| m.frozen_from.is_some())
+            .cloned()
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let game = self.config.game().id;
+        let playset = self.editor.playsets.active().to_owned();
+        let used_elsewhere = self.editor.playsets.used_in_other_playsets();
+        let status = format!("Unfreezing {} mod(s)…", targets.len());
+        self.set_status(app, &status, false);
+        self.start_job(
+            app,
+            &status,
+            move || freeze::unfreeze_mods(&targets, &used_elsewhere, &mod_dir),
+            move |s, app, result| match result {
+                Ok(done) => {
+                    if s.config.game().id == game && s.editor.playsets.active() == playset {
+                        s.editor.playsets.replace_in_active(&done.restored);
+                        s.editor.clear_selection();
+                        s.mark_changed(app);
+                        s.flush();
+                        s.refresh_playsets(app);
+                    }
+                    let freed = if done.deleted_folders > 0 {
+                        format!(" (freed {})", freeze::format_bytes(done.freed_bytes))
+                    } else {
+                        String::new()
+                    };
+                    let msg = format!("Unfroze {} mod(s){freed}.", done.restored.len());
+                    s.set_status(app, &msg, false);
+                    s.mods_status(app, &msg, false);
+                    if !done.warnings.is_empty() {
+                        s.message(
+                            app,
+                            "Unfrozen With Warnings",
+                            &format!("{msg}\n\nSome snapshot files could not be deleted:\n{}", done.warnings.join("\n")),
+                            true,
+                        );
+                    }
+                }
+                Err(e) => {
+                    s.set_status(app, &e, true);
+                    s.mods_status(app, &e, true);
+                    s.message(app, "Unfreeze Failed", &e, true);
+                }
+            },
+        );
     }
 
     fn launch(&mut self, app: &App) {
