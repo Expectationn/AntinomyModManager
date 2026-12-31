@@ -39,6 +39,8 @@ pub struct ModInfo {
     pub thumbnail_path: Option<PathBuf>,
     pub content_folder: Option<PathBuf>,
     pub source: Source,
+    /// When this mod is a frozen local snapshot of a Steam Workshop mod, the original `.mod` filename (e.g. `ugc_123.mod`).
+    pub frozen_from: Option<String>,
 }
 
 const THUMBNAIL_CANDIDATES: [&str; 6] =
@@ -245,6 +247,7 @@ pub fn parse_mod_file(file: &Path) -> Option<ModInfo> {
         thumbnail_path: None,
         content_folder,
         source: Source::Local,
+        frozen_from: None,
         filename,
     })
 }
@@ -379,7 +382,9 @@ pub fn scan_mod_directory(mod_dir: &Path, tracked: &TrackedMods) -> Vec<ModInfo>
     }
 
     for m in &mut mods {
-        m.source = classify(m, tracked);
+        let (source, frozen_from) = classify_with_freeze(m, tracked);
+        m.source = source;
+        m.frozen_from = frozen_from;
     }
     mods
 }
@@ -454,6 +459,7 @@ fn describe_loose_folder(mod_dir: &Path, folder: &Path, dir_name: &str) -> Optio
         picture,
         content_folder: Some(folder.to_path_buf()),
         source: Source::Local,
+        frozen_from: None,
     })
 }
 
@@ -492,15 +498,7 @@ impl TrackedMods {
     }
 }
 
-fn classify(m: &ModInfo, tracked: &TrackedMods) -> Source {
-    let file = m.filename.to_lowercase();
-    let folder = m.content_folder.as_ref().map(|f| path_key(f)).unwrap_or_default();
-    if file.starts_with("ugc_")
-        || !m.remote_file_id.is_empty()
-        || (folder.contains("workshop") && folder.contains("content"))
-    {
-        return Source::Steam;
-    }
+fn classify_with_freeze(m: &ModInfo, tracked: &TrackedMods) -> (Source, Option<String>) {
     let signature = m
         .content_folder
         .as_ref()
@@ -508,13 +506,30 @@ fn classify(m: &ModInfo, tracked: &TrackedMods) -> Source {
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .filter(|v| v["signature"] == SIGNATURE_MAGIC);
     let origin = signature.as_ref().and_then(|v| v["source"].as_str()).unwrap_or("");
+    if origin == crate::freeze::SOURCE_FROZEN {
+        let orig = signature
+            .as_ref()
+            .and_then(|v| v["original_file"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        return (Source::Local, orig);
+    }
+    let file = m.filename.to_lowercase();
+    let folder = m.content_folder.as_ref().map(|f| path_key(f)).unwrap_or_default();
+    if file.starts_with("ugc_")
+        || !m.remote_file_id.is_empty()
+        || (folder.contains("workshop") && folder.contains("content"))
+    {
+        return (Source::Steam, None);
+    }
     if let Some(site) = sites::site(origin) {
-        return Source::Site(site);
+        return (Source::Site(site), None);
     }
     let signed = origin == "loverslab";
     let base = folder.rsplit('\\').next().unwrap_or("");
     if signed || tracked.files.contains(&file) || (!base.is_empty() && tracked.folders.contains(base)) {
-        return Source::LoversLab;
+        return (Source::LoversLab, None);
     }
-    Source::Local
+    (Source::Local, None)
 }

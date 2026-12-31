@@ -293,7 +293,7 @@ pub(crate) fn set_aside(folder: &Path) -> io::Result<PathBuf> {
     Ok(aside)
 }
 
-fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;

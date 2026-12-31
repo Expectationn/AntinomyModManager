@@ -186,6 +186,7 @@ impl State {
                 thumbnail_path: item.thumbnail.clone(),
                 content_folder: Some(item.folder.clone()),
                 source: Source::Steam,
+                frozen_from: None,
             })
         })
     }

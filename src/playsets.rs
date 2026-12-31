@@ -237,6 +237,52 @@ impl Playsets {
         }
     }
 
+    /// Replaces `(old, new)` mod filenames in the active playset, keeping exact order and enabled state.
+    /// Avoids creating duplicate entries if `new` is already present in the playset.
+    pub fn replace_in_active(&mut self, swaps: &[(String, String)]) -> usize {
+        if swaps.is_empty() {
+            return 0;
+        }
+        let mut mods = self.mods().to_vec();
+        let mut replaced = 0;
+        for (old, new) in swaps {
+            let (old, new) = (basename(old.trim()), basename(new.trim()));
+            if old.is_empty() || new.is_empty() || old.eq_ignore_ascii_case(new) {
+                continue;
+            }
+            let already_has_new = mods.iter().any(|m| filename(m).eq_ignore_ascii_case(new));
+            let mut kept_one = already_has_new;
+            mods.retain_mut(|m| {
+                if !filename(m).eq_ignore_ascii_case(old) {
+                    return true;
+                }
+                replaced += 1;
+                if kept_one {
+                    return false;
+                }
+                kept_one = true;
+                *m = new_entry(new, m.get("enabled").is_none_or(truthy));
+                true
+            });
+        }
+        if replaced > 0 {
+            self.set_mods(mods);
+        }
+        replaced
+    }
+
+    /// Lowercase filenames referenced by any playset of this game other than the active one.
+    pub fn used_in_other_playsets(&self) -> HashSet<String> {
+        let active = self.active();
+        self.sets()
+            .iter()
+            .filter(|(name, _)| name.as_str() != active)
+            .flat_map(|(_, set)| set["mods"].as_array().into_iter().flatten())
+            .map(|m| filename(m).to_lowercase())
+            .filter(|f| !f.is_empty())
+            .collect()
+    }
+
     /// Drops entries without a file name and repeated ones, in every playset of this game.
     pub fn remove_repeats(&mut self) {
         for set in self.sets_mut().values_mut().filter_map(Value::as_object_mut) {
