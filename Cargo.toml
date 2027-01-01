@@ -1,6 +1,6 @@
 [package]
 name = "antinomy-mod-manager"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "Playsets, mods and mod tools for Paradox games"
