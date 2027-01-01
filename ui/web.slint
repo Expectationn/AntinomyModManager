@@ -58,6 +58,8 @@ export global Web {
     in-out property <bool> at-end;
     callback sign-in;
     callback reload;
+    callback search;
+    callback query-edited;
     callback refresh;
     callback near-end;
     callback load-more;
@@ -323,9 +325,11 @@ component List inherits VerticalLayout {
             height: 32px;
             enabled: root.enabled;
             text <=> Web.query;
-            placeholder-text: "Search the loaded mods by title, author or version";
-            edited => { Web.refresh(); }
+            placeholder-text: Web.filter == 2 ? "Search installed mods by title, author or version" : "Search LoversLab, then press Enter";
+            edited => { Web.query-edited(); }
+            accepted => { Web.search(); }
         }
+        if Web.filter != 2: PushButton { text: "Search"; icon: Icons.search; has-icon: true; kind: ButtonKind.plain; enabled: !Web.loading; clicked => { Web.search(); } }
         Segments { labels: Web.filter-labels; current: Web.filter; picked(i) => { Web.filter = i; Web.refresh(); } }
         VerticalLayout { alignment: center; Tick { text: "Hide installed"; checked: Web.hide-installed; toggled(on) => { Web.hide-installed = on; Web.refresh(); } } }
     }
@@ -360,7 +364,7 @@ component List inherits VerticalLayout {
             }
         }
     }
-    if Web.cards.length > 0 && (Web.error != "" || (Web.has-more && Web.filter != 2 && (Web.query != "" || Web.filter == 1))): HorizontalLayout {
+    if Web.cards.length > 0 && (Web.error != "" || (Web.has-more && Web.filter == 1)): HorizontalLayout {
         spacing: 10px;
         alignment: center;
         if Web.error != "": Text { text: Web.error; color: Theme.bad; font-size: 12px; vertical-alignment: center; }

@@ -98,6 +98,8 @@ pub struct Task {
     pub stage: Stage,
     /// The browser already knows it, so it only has to resume.
     started: bool,
+    /// Partial data was kept after a failure, so retrying continues where it left off.
+    resumable: bool,
     pub meter: Meter,
     /// How it ended.
     pub note: String,
@@ -220,7 +222,10 @@ pub fn wire(app: &App) {
     });
     d.on_dismiss(|id| {
         with(|s, app| {
-            s.downloads.tasks.retain(|t| t.id != id || t.stage.unfinished());
+            let removed: Vec<Task> = s.downloads.tasks.extract_if(.., |t| t.id == id && !t.stage.unfinished()).collect();
+            for t in removed {
+                s.cleanup_task(&t);
+            }
             s.refresh_downloads(app);
         });
     });
@@ -233,7 +238,10 @@ pub fn wire(app: &App) {
     });
     d.on_clear(|| {
         with(|s, app| {
-            s.downloads.tasks.retain(|t| t.stage.unfinished());
+            let removed: Vec<Task> = s.downloads.tasks.extract_if(.., |t| !t.stage.unfinished()).collect();
+            for t in removed {
+                s.cleanup_task(&t);
+            }
             s.refresh_downloads(app);
         });
     });
@@ -247,11 +255,30 @@ impl State {
         if mega::is_folder(&order.url) {
             return self.open_mega_window(order, game, mod_dir);
         }
-        if self.downloads.tasks.iter().any(|t| t.order.url == order.url && t.stage.unfinished()) {
+        if self.downloads.tasks.iter().any(|t| same_download_url(&t.order.url, &order.url) && t.stage.unfinished()) {
             return Err(format!("'{}' is already downloading.", order.card.title));
         }
+        // If an earlier try kept partial progress, continue it instead of starting over.
+        if let Some(t) = self.downloads.tasks.iter_mut().find(|t| {
+            t.stage == Stage::Failed
+                && t.resumable
+                && same_download_url(&t.order.url, &order.url)
+                && t.game.id == game.id
+                && t.mod_dir == mod_dir
+        }) {
+            t.order = order;
+            t.stage = Stage::Queued;
+            t.note.clear();
+            t.resumable = false;
+            t.meter.pause();
+            self.start_downloads(app);
+            return Ok(());
+        }
         // An earlier try of the same file is no longer of interest
-        self.downloads.tasks.retain(|t| t.order.url != order.url);
+        let old: Vec<Task> = self.downloads.tasks.extract_if(.., |t| same_download_url(&t.order.url, &order.url)).collect();
+        for t in old {
+            self.cleanup_task(&t);
+        }
         let from = if mega::is_mega(&order.url) { From::Mega } else { From::Browser };
         let web_id = self.site.new_id();
         self.add_task(web_id, from, order, game, mod_dir);
@@ -290,6 +317,7 @@ impl State {
             folder: root(&self.app_data).join(id.to_string()),
             stage: Stage::Queued,
             started: false,
+            resumable: false,
             meter: Meter::default(),
             note: String::new(),
             stop: Arc::default(),
@@ -325,7 +353,7 @@ impl State {
             let next = |t: &Task| t.stage == Stage::Queued && !(t.from == From::SteamCmd && steamcmd_runs);
             let Some(i) = self.downloads.tasks.iter().position(next) else { break };
             if let Err(e) = self.start_download(i) {
-                self.download_failed(app, i, &e);
+                self.download_failed(app, i, &e, false);
             }
         }
         self.refresh_downloads(app);
@@ -390,6 +418,7 @@ impl State {
             return;
         }
         t.stage = Stage::Cancelled;
+        t.resumable = false;
         t.stop.store(true, Ordering::Relaxed);
         if t.from == From::SteamCmd {
             let stop = t.steamcmd.clone();
@@ -407,6 +436,14 @@ impl State {
         let Some(i) = self.downloads.tasks.iter().position(|t| t.id == id && matches!(t.stage, Stage::Failed | Stage::Cancelled)) else {
             return;
         };
+        if self.downloads.tasks[i].stage == Stage::Failed && self.downloads.tasks[i].resumable {
+            let t = &mut self.downloads.tasks[i];
+            t.stage = Stage::Queued;
+            t.note.clear();
+            t.resumable = false;
+            t.meter.pause();
+            return self.start_downloads(app);
+        }
         if let From::Site(site) = self.downloads.tasks[i].from {
             // Its link has usually expired, so the site has to give a new one
             if !self.config.site_on(site.id) {
@@ -414,6 +451,7 @@ impl State {
                 return self.message(app, &format!("{} Is Off", site.name), &message, true);
             }
             let t = self.downloads.tasks.remove(i);
+            self.cleanup_task(&t);
             self.switch_game(app, t.game.id);
             if t.order.card.mod_id.is_empty() {
                 self.forget_wanted(site);
@@ -426,6 +464,7 @@ impl State {
             return self.start_downloads(app);
         }
         let t = self.downloads.tasks.remove(i);
+        self.cleanup_task(&t);
         if t.from == From::MegaWindow {
             if let Err(e) = self.open_mega_window(t.order, t.game, t.mod_dir) {
                 self.message(app, "MEGA Could Not Be Opened", &e, true);
@@ -437,11 +476,28 @@ impl State {
         self.start_downloads(app);
     }
 
-    fn download_failed(&mut self, _app: &App, i: usize, why: &str) {
+    fn cleanup_task(&mut self, t: &Task) {
+        if t.resumable && t.from != From::Mega && t.started {
+            let _ = self.tell_open_site(&json!({ "do": "cancel", "id": t.web_id }));
+        }
+        if t.resumable {
+            discard(t.folder.clone());
+        }
+    }
+
+    fn download_failed(&mut self, _app: &App, i: usize, why: &str, resumable: bool) {
         let t = &mut self.downloads.tasks[i];
+        let keep = resumable
+            || (t.from == From::Mega
+                && t.stage != Stage::Installing
+                && t.folder.join("download.part").metadata().is_ok_and(|m| m.len() > 0));
         t.stage = Stage::Failed;
         t.note = why.to_owned();
-        discard(t.folder.clone());
+        t.meter.pause();
+        t.resumable = keep;
+        if !keep {
+            discard(t.folder.clone());
+        }
     }
 
     // ---------------------------------------------------------------- what the browser reports
@@ -482,7 +538,10 @@ impl State {
                     Order { version: String::new(), url: page, file: String::new(), replace_all: false, card }
                 });
                 // An earlier try of the same file is no longer of interest
-                self.downloads.tasks.retain(|t| t.stage.unfinished() || t.from != From::Site(site) || t.order.url != order.url);
+                let old: Vec<Task> = self.downloads.tasks.extract_if(.., |t| !t.stage.unfinished() && t.from == From::Site(site) && t.order.url == order.url).collect();
+                for t in old {
+                    self.cleanup_task(&t);
+                }
                 (From::Site(site), order, game, mod_dir)
             } else {
                 let Some(w) = &self.downloads.window_for else { return };
@@ -500,12 +559,13 @@ impl State {
         match kind.as_str() {
             "progress" => {
                 let number = |key: &str| event[key].as_u64().unwrap_or(0);
+                t.note.clear();
                 t.meter.update(Instant::now(), number("done"), number("total"));
                 if t.stage == Stage::Paused {
                     t.meter.pause();
                 }
             }
-            // Said by SteamCMD, which may tell how far it is
+            // Said by SteamCMD, or MEGA while reconnecting
             "note" => {
                 t.note = text("text");
                 if let Some(percent) = event["percent"].as_u64() {
@@ -515,7 +575,8 @@ impl State {
             "finished" if t.from == From::SteamCmd => return self.link_steamcmd_mod(app, i, PathBuf::from(text("file"))),
             "finished" => return self.install_download(app, i, PathBuf::from(text("file"))),
             "failed" => {
-                self.download_failed(app, i, &text("text"));
+                let resumable = event["resumable"].as_bool().unwrap_or(false);
+                self.download_failed(app, i, &text("text"), resumable);
                 return self.start_downloads(app);
             }
             // The page sent the browser on to MEGA
@@ -543,8 +604,14 @@ impl State {
     pub fn site_downloads_lost(&mut self, app: &App, why: &str) {
         for i in 0..self.downloads.tasks.len() {
             let t = &self.downloads.tasks[i];
-            if !matches!(t.from, From::Mega | From::SteamCmd) && t.started && matches!(t.stage, Stage::Queued | Stage::Downloading | Stage::Paused) {
-                self.download_failed(app, i, why);
+            if !matches!(t.from, From::Mega | From::SteamCmd) && t.started {
+                if matches!(t.stage, Stage::Queued | Stage::Downloading | Stage::Paused) {
+                    self.download_failed(app, i, why, false);
+                } else if t.stage == Stage::Failed && t.resumable {
+                    let t = &mut self.downloads.tasks[i];
+                    t.resumable = false;
+                    discard(t.folder.clone());
+                }
             }
             // The next process counts the files chosen by hand from 1 again
             let t = &mut self.downloads.tasks[i];
@@ -604,7 +671,7 @@ impl State {
                             let t = &mut s.downloads.tasks[i];
                             (t.stage, t.note) = (Stage::Done, "Downloaded and installed".into());
                         }
-                        Err(e) => s.download_failed(app, i, &format!("It was downloaded, but its .mod file could not be written: {e}")),
+                        Err(e) => s.download_failed(app, i, &format!("It was downloaded, but its .mod file could not be written: {e}"), false),
                     }
                 }
                 s.start_downloads(app);
@@ -620,7 +687,7 @@ impl State {
         let (mods, recorded) = match result {
             Ok(done) => done,
             Err(e) => {
-                self.download_failed(app, i, &e);
+                self.download_failed(app, i, &e, false);
                 self.refresh_downloads(app);
                 return self.close_if_waiting(app);
             }
@@ -637,6 +704,7 @@ impl State {
         if let (From::Site(_), [one]) = (t.from, &mods[..]) {
             t.order.card.title = one.name.clone();
         }
+        t.resumable = false;
         discard(t.folder.clone());
         let title = t.order.card.title.clone();
         if !recorded.replaced.is_empty() {
@@ -715,14 +783,40 @@ fn status_text(t: &Task) -> String {
     match t.stage {
         Stage::Queued => "Waiting for its turn…".into(),
         Stage::Downloading if t.from == From::SteamCmd => if t.note.is_empty() { "Starting…".into() } else { t.note.clone() },
+        Stage::Downloading if !t.note.is_empty() => t.note.clone(),
         Stage::Downloading if t.meter.done == 0 => "Starting…".into(),
         Stage::Downloading => t.meter.text(),
         Stage::Paused => format!("Paused ({:.0}%)", (t.meter.part() * 100.0).floor()),
         Stage::Installing => "Installing…".into(),
         Stage::Done => t.note.clone(),
+        Stage::Failed if t.resumable && t.meter.done > 0 => {
+            if t.meter.total > 0 {
+                format!("Failed at {:.0}%: {} (retry to resume)", (t.meter.part() * 100.0).floor(), t.note)
+            } else {
+                format!("Failed: {} (retry to resume)", t.note)
+            }
+        }
         Stage::Failed => format!("Failed: {}", t.note),
         Stage::Cancelled => "Cancelled".into(),
     }
+}
+
+/// Whether two download URLs point to the same file, ignoring a refreshed LoversLab `csrfKey`.
+fn same_download_url(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let strip = |raw: &str| {
+        let Ok(mut parsed) = url::Url::parse(raw) else { return raw.to_owned() };
+        let pairs: Vec<(String, String)> = parsed
+            .query_pairs()
+            .filter(|(k, _)| k != "csrfKey")
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        parsed.query_pairs_mut().clear().extend_pairs(pairs);
+        parsed.into()
+    };
+    strip(a) == strip(b)
 }
 
 /// Installs a downloaded archive and records which page it came from.
@@ -762,26 +856,73 @@ fn from_steamcmd(web_id: i64, tools: &Path, order: &steamcmd::Order, stop: &stea
 
 /// Runs in the background, reporting the same way as the browser process does.
 fn from_mega(web_id: i64, url: &str, folder: &Path, stop: &AtomicBool) {
+    const RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
+    const MAX_RECONNECTS: usize = 10;
+
     let report = |mut event: Value| {
         event["id"] = json!(web_id);
         let _ = slint::invoke_from_event_loop(move || {
             with(|s, app| s.download_said(app, &event));
         });
     };
-    let work = || {
-        let file = mega::info(url, Duration::from_secs(15))?;
-        let part = folder.join("download.part");
-        let last = Mutex::new(None::<Instant>);
-        let outcome = mega::download(&file, &part, stop, &|done| {
-            let mut last = last.lock().expect("only this thread uses it");
-            if done == file.size || last.is_none_or(|t| t.elapsed() > Duration::from_millis(200)) {
-                *last = Some(Instant::now());
-                report(json!({ "event": "progress", "done": done, "total": file.size }));
+    let wait = |delay: Duration| -> bool {
+        let start = Instant::now();
+        while start.elapsed() < delay {
+            if stop.load(Ordering::Relaxed) {
+                return false;
             }
-        })?;
-        if outcome == mega::Outcome::Stopped {
-            return Ok(None);
+            std::thread::sleep(Duration::from_millis(200));
         }
+        !stop.load(Ordering::Relaxed)
+    };
+    let part = folder.join("download.part");
+    let work = || -> Result<Option<PathBuf>, String> {
+        let (mut consecutive, mut total_reconnects) = (0usize, 0usize);
+        let file = loop {
+            if stop.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            let before = fs::metadata(&part).map_or(0, |m| m.len());
+            let attempt = (|| -> Result<_, String> {
+                let file = mega::info(url, Duration::from_secs(15))?;
+                let last = Mutex::new(None::<Instant>);
+                let outcome = mega::download(&file, &part, stop, &|done| {
+                    let mut last = last.lock().expect("only this thread uses it");
+                    if done == file.size || last.is_none_or(|t| t.elapsed() > Duration::from_millis(200)) {
+                        *last = Some(Instant::now());
+                        report(json!({ "event": "progress", "done": done, "total": file.size }));
+                    }
+                })?;
+                Ok((file, outcome))
+            })();
+            match attempt {
+                Ok((_, mega::Outcome::Stopped)) => return Ok(None),
+                Ok((file, mega::Outcome::Finished)) => break file,
+                Err(e) => {
+                    if stop.load(Ordering::Relaxed) {
+                        return Ok(None);
+                    }
+                    let after = fs::metadata(&part).map_or(0, |m| m.len());
+                    if after > before {
+                        consecutive = 0;
+                    }
+                    if mega::is_transient_error(&e) && consecutive < RETRY_DELAYS.len() && total_reconnects < MAX_RECONNECTS {
+                        let delay = RETRY_DELAYS[consecutive];
+                        consecutive += 1;
+                        total_reconnects += 1;
+                        report(json!({
+                            "event": "note",
+                            "text": format!("Connection lost — reconnecting in {}s…", delay.as_secs()),
+                        }));
+                        if !wait(delay) {
+                            return Ok(None);
+                        }
+                        continue;
+                    }
+                    return Err(e);
+                }
+            }
+        };
         let name: String = file.name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
         let name = name.trim_matches([' ', '.']);
         let saved = folder.join(if name.is_empty() { "mod_archive.zip" } else { name });

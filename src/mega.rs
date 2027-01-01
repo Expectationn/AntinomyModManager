@@ -176,6 +176,14 @@ pub enum Outcome {
     Stopped,
 }
 
+/// Whether an error from `info` or `download` looks like a temporary connection drop that can be
+/// retried and resumed, rather than a permanent refusal, quota limit or disk error.
+pub fn is_transient_error(error: &str) -> bool {
+    error.starts_with("MEGA did not answer:")
+        || error.starts_with("MEGA did not send the file:")
+        || error.starts_with("The connection to MEGA was lost")
+}
+
 /// Downloads and decrypts into `part`, continuing where it ends. `progress` gets the bytes so far.
 pub fn download(file: &FileInfo, part: &Path, stop: &AtomicBool, progress: &dyn Fn(u64)) -> Result<Outcome, String> {
     download_within(SILENCE, file, part, stop, progress)
@@ -190,8 +198,13 @@ pub fn download_within(
 ) -> Result<Outcome, String> {
     let disk = |e: io::Error| format!("Could not write the download: {e}");
     let mut done = fs::metadata(part).map_or(0, |m| m.len());
-    if file.size > 0 && done >= file.size {
-        return Ok(Outcome::Finished);
+    if file.size > 0 {
+        if done == file.size {
+            return Ok(Outcome::Finished);
+        }
+        if done > file.size {
+            done = 0;
+        }
     }
     if stop.load(Ordering::Relaxed) {
         return Ok(Outcome::Stopped);

@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use antinomy::category::{parse_category, Card};
+use antinomy::category::{category_id, has_next_page, parse_category, parse_search, search_error, search_url, Card};
 use antinomy::description::{pictures, Kind};
 use antinomy::install;
 use antinomy::mega;
@@ -440,4 +440,106 @@ fn a_silent_mega_connection_does_not_wait_forever() {
     assert!(begun.elapsed() < Duration::from_secs(5));
     assert_eq!(fs::metadata(dir.join("b.part")).unwrap().len(), 5000, "what came is kept, to continue later");
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn mega_classifies_transient_disconnects_and_recovers_oversized_part() {
+    assert!(mega::is_transient_error("The connection to MEGA was lost: Peer disconnected"));
+    assert!(mega::is_transient_error("The connection to MEGA was lost before the file was complete."));
+    assert!(mega::is_transient_error("MEGA did not answer: io error"));
+    assert!(mega::is_transient_error("MEGA did not send the file: connection reset"));
+    assert!(!mega::is_transient_error("MEGA's download limit was reached. Try again later."));
+    assert!(!mega::is_transient_error("The file was deleted from MEGA."));
+    assert!(!mega::is_transient_error("Could not write the download: disk full"));
+
+    // An oversized/corrupt .part file restarts cleanly instead of falsely finishing
+    let dir = temp("mega_oversized");
+    let Sent { plain, secret, key, name } = mega_file();
+    let port = serve(
+        move |port| json!([{"g": format!("http://127.0.0.1:{port}/dl"), "s": 700001, "at": name}]).to_string(),
+        secret,
+    );
+    let info = mega::info_from(&format!("http://127.0.0.1:{port}/cs"), &format!("https://mega.nz/file/AbCd#{key}"), Duration::from_secs(5)).unwrap();
+    let part = dir.join("oversized.part");
+    fs::write(&part, vec![0u8; 700_050]).unwrap();
+    let go = AtomicBool::new(false);
+    // First attempt breaks halfway after resetting from 0, second resumes cleanly to completion
+    assert!(mega::download(&info, &part, &go, &|_| {}).is_err());
+    assert_eq!(fs::metadata(&part).unwrap().len(), 350_007);
+    assert_eq!(mega::download(&info, &part, &go, &|_| {}).unwrap(), mega::Outcome::Finished);
+    assert!(fs::read(&part).unwrap() == plain);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn loverslab_search_url_and_results_parse_cleanly() {
+    let cat = "https://www.loverslab.com/files/category/263-crusader-kings-3/";
+    assert_eq!(category_id(cat), Some("263"));
+    assert_eq!(
+        search_url(cat, "CBO Unofficial", 1),
+        "https://www.loverslab.com/search/?q=CBO+Unofficial&type=downloads_file&nodes=263&search_and_or=and&search_in=titles&sortby=relevancy"
+    );
+    assert_eq!(
+        search_url(cat, "CBO Unofficial", 2),
+        "https://www.loverslab.com/search/?q=CBO+Unofficial&type=downloads_file&nodes=263&page=2&search_and_or=and&search_in=titles&sortby=relevancy"
+    );
+
+    let html = r#"
+    <!DOCTYPE html><html><body>
+      <a id="elUserLink" href="/profile/1-tester/">Tester</a>
+      <ol class="ipsStream">
+        <li class="ipsStreamItem" data-role="activityItem">
+          <div class="ipsStreamItem_header">
+            <a href="https://www.loverslab.com/profile/42-csirke128/" class="ipsUserPhoto ipsUserPhoto_mini">
+              <img src="/uploads/monthly_2025_01/profile_pic.thumb.jpg" alt="csirke128">
+            </a>
+            <h2 class="ipsStreamItem_title">
+              <a href="/files/file/24680-cbo-unofficial/?tab=comments#comment-9">CBO Unofficial v1.12</a>
+            </h2>
+            <p class="ipsType_light">By <a href="/profile/42-csirke128/">csirke128</a>, <time datetime="2026-12-26T12:00:00Z">December 26, 2026</time></p>
+          </div>
+          <div class="ipsStreamItem_snippet">
+            <a href="/files/file/24680-cbo-unofficial/" class="ipsThumb ipsThumb_bg" style="background-image: url('/uploads/cbo_cover.jpg')"></a>
+            <p>Character Body Overhaul unofficial update.</p>
+          </div>
+          <ul class="ipsStreamItem_stats"><li>258,521 downloads</li></ul>
+        </li>
+        <li class="ipsStreamItem" data-role="activityItem">
+          <h2 class="ipsStreamItem_title">
+            <a href="https://www.loverslab.com/files/file/24680-cbo-unofficial/">CBO Unofficial Duplicate</a>
+          </h2>
+        </li>
+        <li class="ipsStreamItem" data-role="activityItem">
+          <h2 class="ipsStreamItem_title">
+            <a href="https://www.loverslab.com/files/file/99999-ek2-cbo-patch/">EK2 CBO Unofficial patch Update</a>
+          </h2>
+          <a href="/profile/88-archont/">Archont</a>
+          <time datetime="2026-11-16T08:00:00Z">November 16, 2026</time>
+        </li>
+      </ol>
+      <ul class="ipsPagination">
+        <li class="ipsPagination_next"><a href="/search/?q=CBO&page=2" rel="next">Next</a></li>
+      </ul>
+    </body></html>"#;
+
+    let cards = parse_search(html);
+    assert_eq!(cards.len(), 2, "duplicate mod_id should be collapsed");
+    assert_eq!(cards[0].mod_id, "24680");
+    assert_eq!(cards[0].title, "CBO Unofficial v1.12");
+    assert_eq!(cards[0].version, "1.12");
+    assert_eq!(cards[0].author, "csirke128");
+    assert_eq!(cards[0].downloads, "258,521");
+    assert_eq!(cards[0].url, "https://www.loverslab.com/files/file/24680-cbo-unofficial/");
+    assert_eq!(cards[0].thumbnail, "https://www.loverslab.com/uploads/cbo_cover.jpg", "must skip ipsUserPhoto avatar");
+    assert_eq!(cards[1].mod_id, "99999");
+    assert_eq!(cards[1].author, "Archont");
+    assert!(has_next_page(html));
+    assert!(search_error(html).is_none());
+
+    let last_page = r##"<ul class="ipsPagination"><li class="ipsPagination_next ipsPagination_inactive"><a href="#" rel="next">Next</a></li></ul>"##;
+    assert!(!has_next_page(last_page));
+    assert!(!has_next_page("<div>No pagination</div>"));
+
+    let flood = r#"<div class="ipsMessage ipsMessage_error">Please wait 5 seconds before attempting another search.</div>"#;
+    assert_eq!(search_error(flood).as_deref(), Some("Please wait 5 seconds before attempting another search."));
 }

@@ -67,6 +67,117 @@ pub fn page_url(category: &str, page: usize, sort: &str) -> String {
     format!("{base}/?{page}sortby={sort}&sortdirection=desc")
 }
 
+/// The numeric category ID from a LoversLab category URL, e.g. `263` from `.../files/category/263-crusader-kings-3/`.
+pub fn category_id(category: &str) -> Option<&str> {
+    static CAT: OnceLock<Regex> = OnceLock::new();
+    re(&CAT, r"/files/category/(\d+)").captures(category).and_then(|c| c.get(1)).map(|m| m.as_str())
+}
+
+/// The address of one page of LoversLab's server-side search for files in `category`.
+pub fn search_url(category: &str, query: &str, page: usize) -> String {
+    let origin = crate::browser::origin(category);
+    let base = if origin.starts_with("http://") || origin.starts_with("https://") { origin } else { SITE };
+    let q: String = url::form_urlencoded::byte_serialize(query.trim().as_bytes()).collect();
+    let mut url = format!("{base}/search/?q={q}&type=downloads_file");
+    if let Some(node) = category_id(category) {
+        url.push_str(&format!("&nodes={node}"));
+    }
+    if page > 1 {
+        url.push_str(&format!("&page={page}"));
+    }
+    url.push_str("&search_and_or=and&search_in=titles&sortby=relevancy");
+    url
+}
+
+/// Whether an IPS4 list or search page has another page after this one.
+pub fn has_next_page(html: &str) -> bool {
+    let doc = Html::parse_document(html);
+    if doc.select(&sel("li.ipsPagination_next:not(.ipsPagination_inactive) a[href]")).next().is_some() {
+        return true;
+    }
+    if doc.select(&sel("li.ipsPagination_next.ipsPagination_inactive")).next().is_some() {
+        return false;
+    }
+    doc.select(&sel("a[rel='next'][href]")).next().is_some()
+}
+
+/// Error banner shown by IPS4 search (for example, search flood control).
+pub fn search_error(html: &str) -> Option<String> {
+    let doc = Html::parse_document(html);
+    doc.select(&sel(".ipsMessage_error")).next().map(text).filter(|t| !t.is_empty())
+}
+
+/// Parses LoversLab's `/search/` results (`ipsStreamItem`), falling back to category rows (`ipsDataItem`).
+pub fn parse_search(html: &str) -> Vec<Card> {
+    static ID: OnceLock<Regex> = OnceLock::new();
+    static DOWNLOADS: OnceLock<Regex> = OnceLock::new();
+    let id_re = re(&ID, r"/files/file/(\d+)");
+    let dl_re = re(&DOWNLOADS, r"(?i)([\d,]+)\s+downloads?");
+
+    let doc = Html::parse_document(html);
+    let item_sel = sel("li.ipsStreamItem, [data-role='activityItem'], [data-role='streamItem']");
+    let title_sel = sel(".ipsStreamItem_title a[href*='/files/file/'], h2 a[href*='/files/file/'], h4 a[href*='/files/file/']");
+    let any_file_sel = sel("a[href*='/files/file/']");
+    let author_sel = sel("a[href*='/profile/']");
+    let time_sel = sel("time");
+    let desc_sel = sel(".ipsStreamItem_snippet, [data-ipstruncate], .ipsStreamItem_content .ipsType_richText");
+    let count_sel = sel(".ipsStreamItem_stats li, p.ipsType_normal, span, li");
+    let img_sel = sel("img");
+    let styled_sel = sel("[style*='background-image']");
+
+    let mut seen = std::collections::HashSet::new();
+    let mut cards: Vec<Card> = doc
+        .select(&item_sel)
+        .filter_map(|item| {
+            let link = item
+                .select(&title_sel)
+                .find(|a| !text(*a).is_empty())
+                .or_else(|| item.select(&any_file_sel).find(|a| !text(*a).is_empty()))?;
+            let raw_href = attr(link, "href").split(['?', '#']).next().unwrap_or("");
+            let url = full_url(raw_href);
+            let title = text(link);
+            let mod_id = id_re.captures(&url).map(|c| c[1].to_owned()).unwrap_or_else(|| title.clone());
+            if !seen.insert(mod_id.clone()) {
+                return None;
+            }
+
+            let author = item.select(&author_sel).find(|a| !text(*a).is_empty());
+            let time = item.select(&time_sel).next();
+            let updated_iso = time.map(|t| attr(t, "datetime")).unwrap_or("").to_owned();
+            let desc = item.select(&desc_sel).next().map(text).unwrap_or_default();
+            let downloads = item
+                .select(&count_sel)
+                .find_map(|el| dl_re.captures(&text(el)).map(|c| c[1].to_owned()))
+                .unwrap_or_else(|| "0".to_owned());
+            let imgs = item.select(&img_sel).filter(|el| !is_user_photo(*el));
+            let styled = item.select(&styled_sel).filter(|el| !is_user_photo(*el));
+
+            Some(Card {
+                version: version_from(&title, &desc),
+                author: author.map(text).filter(|a| !a.is_empty()).unwrap_or_else(|| "Unknown".to_owned()),
+                updated: updated_display(&updated_iso, &time.map(text).unwrap_or_default()),
+                thumbnail: full_url(&thumbnail(imgs, styled)),
+                summary: shorten(&desc, 140),
+                updated_iso,
+                mod_id,
+                title,
+                downloads,
+                url,
+            })
+        })
+        .collect();
+    if cards.is_empty() {
+        cards = parse_category(html);
+    }
+    cards
+}
+
+/// Whether an element is (or sits inside) a member avatar (`ipsUserPhoto`).
+fn is_user_photo(el: ElementRef) -> bool {
+    let has_class = |e: ElementRef| attr(e, "class").to_lowercase().contains("ipsuserphoto");
+    has_class(el) || el.ancestors().filter_map(ElementRef::wrap).any(has_class)
+}
+
 pub fn parse_category(html: &str) -> Vec<Card> {
     static ID: OnceLock<Regex> = OnceLock::new();
     static DOWNLOADS: OnceLock<Regex> = OnceLock::new();

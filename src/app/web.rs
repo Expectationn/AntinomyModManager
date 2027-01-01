@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use antinomy::category::{self, page_url, parse_category, Card, CATEGORIES, SITE};
+use antinomy::category::{self, has_next_page, page_url, parse_category, parse_search, search_error, search_url, Card, CATEGORIES, SITE};
 use antinomy::mega;
 use antinomy::modpage::{self, DownloadPage, FileOption, ModPage};
 use antinomy::records::{self, Records, Status};
@@ -43,6 +43,12 @@ pub struct Web {
     ahead: Option<Vec<Card>>,
     /// The list's end was reached, so show the next page as soon as it is here.
     wants_more: bool,
+    /// Active server-side search query on LoversLab; empty while browsing the category list.
+    searched: String,
+    search_cards: Vec<Card>,
+    search_known: HashSet<String>,
+    search_page: usize,
+    search_ended: bool,
     /// Answers for an older list are ignored.
     run: u64,
     shown: Vec<Shown>,
@@ -93,7 +99,20 @@ pub fn wire(app: &App) {
         with(|s, app| s.sign_in(app));
     });
     w.on_reload(|| {
-        with(|s, app| s.load_list(app));
+        with(|s, app| {
+            if s.web.searched.is_empty() {
+                s.load_list(app);
+            } else {
+                let query = s.web.searched.clone();
+                s.start_search(app, query);
+            }
+        });
+    });
+    w.on_search(|| {
+        with(|s, app| s.search_web(app));
+    });
+    w.on_query_edited(|| {
+        with(|s, app| s.web_query_edited(app));
     });
     w.on_refresh(|| {
         with(|s, app| {
@@ -106,7 +125,13 @@ pub fn wire(app: &App) {
     });
     w.on_load_more(|| {
         with(|s, app| {
-            if s.web.cards.is_empty() { s.load_list(app) } else { s.load_more(app) }
+            if !s.web.searched.is_empty() {
+                s.load_search_page(app);
+            } else if s.web.cards.is_empty() {
+                s.load_list(app);
+            } else {
+                s.load_more(app);
+            }
         });
     });
     w.on_open_page(|i| {
@@ -232,6 +257,10 @@ impl State {
     fn load_list(&mut self, app: &App) {
         let w = &mut self.web;
         w.run += 1;
+        w.searched.clear();
+        w.search_cards.clear();
+        w.search_known.clear();
+        (w.search_page, w.search_ended) = (0, false);
         w.cards.clear();
         w.known.clear();
         (w.page, w.ended, w.loading, w.ahead, w.wants_more) = (0, false, true, None, false);
@@ -311,6 +340,9 @@ impl State {
         let w = &mut self.web;
         w.cards.clear();
         w.known.clear();
+        w.search_cards.clear();
+        w.search_known.clear();
+        w.search_ended = true;
         w.pages.clear();
         w.ahead = None;
         w.ended = true;
@@ -379,10 +411,148 @@ impl State {
         });
     }
 
-    /// Scrolling only loads more while everything is shown. A search could go through the whole site.
+    fn search_web(&mut self, app: &App) {
+        let g = app.global::<ui::Web>();
+        if g.get_filter() == 2 {
+            g.set_scroll(0.0);
+            return self.refresh_web(app);
+        }
+        let query = g.get_query().trim().to_owned();
+        if query.is_empty() {
+            return self.clear_search(app);
+        }
+        if g.get_filter() != 0 {
+            g.set_filter(0);
+        }
+        self.start_search(app, query);
+    }
+
+    fn web_query_edited(&mut self, app: &App) {
+        let g = app.global::<ui::Web>();
+        if g.get_filter() == 2 {
+            g.set_scroll(0.0);
+            return self.refresh_web(app);
+        }
+        if g.get_query().trim().is_empty() && !self.web.searched.is_empty() {
+            self.clear_search(app);
+        }
+    }
+
+    fn clear_search(&mut self, app: &App) {
+        let w = &mut self.web;
+        w.run += 1;
+        w.searched.clear();
+        w.search_cards.clear();
+        w.search_known.clear();
+        (w.search_page, w.search_ended, w.loading, w.wants_more) = (0, false, false, false);
+        let g = app.global::<ui::Web>();
+        g.set_error("".into());
+        g.set_scroll(0.0);
+        if self.web.cards.is_empty() {
+            self.load_list(app);
+        } else {
+            self.refresh_web(app);
+            if !self.web.ended && self.web.ahead.is_none() {
+                self.load_ahead(app);
+            }
+        }
+    }
+
+    fn start_search(&mut self, app: &App, query: String) {
+        let w = &mut self.web;
+        w.run += 1;
+        w.searched = query;
+        w.search_cards.clear();
+        w.search_known.clear();
+        (w.search_page, w.search_ended, w.loading, w.wants_more) = (0, false, false, false);
+        let g = app.global::<ui::Web>();
+        g.set_error("".into());
+        g.set_needs_account(false);
+        g.set_scroll(0.0);
+        self.load_search_page(app);
+    }
+
+    /// Fetches the next page of server-side search results from LoversLab (never pre-fetched, to respect flood control).
+    fn load_search_page(&mut self, app: &App) {
+        if self.web.loading || self.web.search_ended || self.web.searched.is_empty() {
+            return;
+        }
+        let address = test_category()
+            .or_else(|| self.web.category.clone())
+            .unwrap_or_else(|| self.first_category());
+        self.web.loading = true;
+        app.global::<ui::Web>().set_error("".into());
+        let run = self.web.run;
+        let next_page = self.web.search_page + 1;
+        let url = search_url(&address, &self.web.searched, next_page);
+        self.refresh_web(app);
+        self.get_page(app, &url, move |s, app, result| {
+            let page = match result {
+                Ok(page) => page,
+                Err(e) => return s.list_failed(app, run, &e),
+            };
+            let html = page["html"].as_str().unwrap_or("").to_owned();
+            in_background(
+                move || {
+                    let cards = parse_search(&html);
+                    let user = category::user(&html);
+                    let more = has_next_page(&html);
+                    let problem = if cards.is_empty() { search_error(&html) } else { None };
+                    (cards, user, more, problem)
+                },
+                move |s, app, (cards, user, more, problem)| {
+                    if s.web.run != run {
+                        return;
+                    }
+                    let w = app.global::<ui::Web>();
+                    w.set_signed_in(user.is_some());
+                    w.set_session(match user.as_deref() {
+                        None => "Not signed in".into(),
+                        Some("") => "Signed in".into(),
+                        Some(name) => format!("Signed in as {name}").into(),
+                    });
+                    if user.is_none() {
+                        return s.account_needed(app);
+                    }
+                    if let Some(problem) = problem {
+                        return s.list_failed(app, run, &problem);
+                    }
+                    let web = &mut s.web;
+                    web.loading = false;
+                    web.search_page = next_page;
+                    let before = web.search_cards.len();
+                    web.search_cards
+                        .extend(cards.into_iter().filter(|c| web.search_known.insert(c.mod_id.clone())));
+                    // If server title search found nothing on page 1, also check already-loaded mods (e.g. author search).
+                    if next_page == 1 && web.search_cards.is_empty() {
+                        let q = web.searched.to_lowercase();
+                        for c in &web.cards {
+                            if format!("{}\n{}\n{}", c.title, c.author, c.version).to_lowercase().contains(&q)
+                                && web.search_known.insert(c.mod_id.clone())
+                            {
+                                web.search_cards.push(c.clone());
+                            }
+                        }
+                    }
+                    web.search_ended = !more || (next_page > 1 && web.search_cards.len() == before);
+                    s.refresh_web(app);
+                    s.refresh_records();
+                },
+            );
+        });
+    }
+
+    /// Scrolling automatically loads the next page in both browse and server-side search modes.
     fn near_end(&mut self, app: &App) {
         let w = app.global::<ui::Web>();
-        if w.get_filter() == 0 && w.get_query().trim().is_empty() && w.get_error().is_empty() && !self.web.cards.is_empty() {
+        if w.get_filter() != 0 || !w.get_error().is_empty() {
+            return;
+        }
+        if !self.web.searched.is_empty() {
+            if !self.web.search_cards.is_empty() && !self.web.search_ended {
+                self.load_search_page(app);
+            }
+        } else if !self.web.cards.is_empty() {
             self.load_more(app);
         }
     }
@@ -405,7 +575,13 @@ impl State {
     /// Reads the records again and matches them with the mods on disk and in the list.
     pub fn refresh_records(&mut self) {
         let Some(mod_dir) = self.config.mod_folder().filter(|_| self.config.game().id == "ck3" && self.scanned) else { return };
-        let (app_data, library, cards) = (self.app_data.clone(), self.library.clone(), self.web.cards.clone());
+        let mut cards = self.web.cards.clone();
+        for c in &self.web.search_cards {
+            if !self.web.known.contains(&c.mod_id) {
+                cards.push(c.clone());
+            }
+        }
+        let (app_data, library) = (self.app_data.clone(), self.library.clone());
         let save = self.saver.enabled;
         in_background(
             move || {
@@ -435,15 +611,15 @@ impl State {
     /// Fills the list for the chosen filter and search.
     pub fn refresh_web(&mut self, app: &App) {
         let w = app.global::<ui::Web>();
-        let statuses: Vec<Status> = self.web.cards.iter().map(|c| self.status_of(c)).collect();
-        let updates = statuses.iter().filter(|s| **s == Status::UpdateAvailable).count();
+        let browse_statuses: Vec<Status> = self.web.cards.iter().map(|c| self.status_of(c)).collect();
+        let updates = browse_statuses.iter().filter(|s| **s == Status::UpdateAvailable).count();
         let query = w.get_query().trim().to_lowercase();
         let found = |c: &Card| {
             query.is_empty() || format!("{}\n{}\n{}", c.title, c.author, c.version).to_lowercase().contains(&query)
         };
 
         let mut installed: Vec<(String, Shown)> =
-            self.web.cards.iter().zip(&statuses).filter(|(_, s)| **s != Status::NotInstalled).map(|(c, _)| c.clone()).map(by_title).collect();
+            self.web.cards.iter().zip(&browse_statuses).filter(|(_, s)| **s != Status::NotInstalled).map(|(c, _)| c.clone()).map(by_title).collect();
         if let Some(records) = &self.web.records {
             installed.extend(records.cards().into_iter().filter(|c| !self.web.known.contains(&c.mod_id)).map(by_title));
             let local = records.local_only(self.library.mods().iter());
@@ -451,6 +627,7 @@ impl State {
         }
         let installed_count = installed.len();
         let filter = w.get_filter();
+        let searching = filter == 0 && !self.web.searched.is_empty();
         self.web.shown = if filter == 2 {
             installed.sort_by(|a, b| a.0.cmp(&b.0));
             let matches = |s: &Shown| match s {
@@ -458,11 +635,19 @@ impl State {
                 Shown::Local(file) => self.library.get(file).is_some_and(|m| super::mods::matches(m, &query)),
             };
             installed.into_iter().map(|(_, s)| s).filter(matches).collect()
+        } else if searching {
+            let hide = w.get_hide_installed();
+            self.web
+                .search_cards
+                .iter()
+                .filter(|c| !hide || self.status_of(c) == Status::NotInstalled)
+                .map(|c| Shown::Card(c.clone()))
+                .collect()
         } else {
             let hide = w.get_hide_installed() && filter == 0;
             let wanted = |s: Status| if filter == 1 { s == Status::UpdateAvailable } else { !hide || s == Status::NotInstalled };
-            let cards = self.web.cards.iter().zip(&statuses);
-            cards.filter(|(c, s)| wanted(**s) && found(c)).map(|(c, _)| Shown::Card(c.clone())).collect()
+            let cards = self.web.cards.iter().zip(&browse_statuses);
+            cards.filter(|(_, s)| wanted(**s)).map(|(c, _)| Shown::Card(c.clone())).collect()
         };
 
         let pictures: Vec<String> = self.web.shown.iter().filter_map(|s| match s {
@@ -477,30 +662,42 @@ impl State {
 
         let labels = ["All".to_owned(), format!("Updates ({updates})"), format!("Installed ({installed_count})")];
         w.set_filter_labels(ModelRc::new(VecModel::from_iter(labels.map(SharedString::from))));
-        let (count, more) = (self.web.shown.len(), !self.web.ended && !self.web.cards.is_empty());
+        let count = self.web.shown.len();
+        let more = if searching {
+            !self.web.search_ended && !self.web.search_cards.is_empty()
+        } else {
+            !self.web.ended && !self.web.cards.is_empty()
+        };
         w.set_count(match &self.web.records_problem {
             Some(e) => e.as_str().into(),
             None if filter == 2 => format!("{count} installed").into(),
-            None if self.web.loading && self.web.cards.is_empty() => "Loading mods…".into(),
-            None => format!("{count}{} mod{}", if more && query.is_empty() && filter == 0 { "+" } else { "" }, if count == 1 { "" } else { "s" }).into(),
+            None if searching && self.web.loading && self.web.search_cards.is_empty() => "Searching…".into(),
+            None if !searching && self.web.loading && self.web.cards.is_empty() => "Loading mods…".into(),
+            None => format!("{count}{} mod{}", if more && filter == 0 { "+" } else { "" }, if count == 1 { "" } else { "s" }).into(),
         });
         w.set_empty_text(if filter == 2 {
             if query.is_empty() { "No installed mods yet.\nMods you download here appear in this list, with those already in your mod folder." } else { "No installed mods match your search." }
+        } else if searching {
+            if self.web.loading { "Searching LoversLab…" } else { "No mods found on LoversLab for this search." }
         } else if self.web.cards.is_empty() {
             "Loading mods from LoversLab…"
         } else if filter == 1 {
             "None of the loaded mods has an update."
         } else {
-            "None of the loaded mods match."
+            "No mods to show."
         }.into());
-        w.set_loading(self.web.loading && (self.web.wants_more || self.web.cards.is_empty()));
+        w.set_loading(self.web.loading && (searching || self.web.wants_more || self.web.cards.is_empty()));
         w.set_has_more(more);
         self.refresh_page_card(app);
 
-        // The new cards may not fill the window, and then there is nothing to scroll
+        // The new cards may not fill the window, and then there is nothing to scroll (skip in search mode to avoid flood control)
         Timer::single_shot(Duration::from_millis(120), || {
             with(|s, app| {
-                if app.global::<ui::Web>().get_at_end() && app.global::<ui::Shell>().get_tab() == ui::Tab::Adult && !s.web.wants_more {
+                if s.web.searched.is_empty()
+                    && app.global::<ui::Web>().get_at_end()
+                    && app.global::<ui::Shell>().get_tab() == ui::Tab::Adult
+                    && !s.web.wants_more
+                {
                     s.near_end(app);
                 }
             });

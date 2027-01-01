@@ -110,6 +110,10 @@ struct Download {
     name: String,
     role: Role,
     paused: bool,
+    /// Interrupted by a network drop or stall, but kept alive so `Resume` can continue it.
+    interrupted: bool,
+    /// When `Resume` was last requested, so a stale pre-resume `INTERRUPTED` state isn't reported immediately.
+    resumed_at: Option<Instant>,
     received: i64,
     since: Instant,
 }
@@ -208,6 +212,9 @@ fn on_download(
     if let Some(known) = downloads.running.values_mut().find(|d| d.address == address) {
         known.earlier.push(std::mem::replace(&mut known.op, op));
         known.since = Instant::now();
+        known.interrupted = false;
+        known.paused = false;
+        known.resumed_at = None;
         return Ok(());
     }
     let (id, url, folder) = match role {
@@ -285,6 +292,8 @@ fn on_download(
             name,
             role,
             paused: false,
+            interrupted: false,
+            resumed_at: None,
             received: 0,
             since: Instant::now(),
         },
@@ -612,6 +621,9 @@ impl Browser {
             again.push((s.id, s.url, s.folder));
         }
         for (id, d) in downloads.running.drain() {
+            if d.interrupted {
+                continue;
+            }
             match d.role {
                 Role::Site(site) if !d.paused && self.crashes <= MOST_CRASHES => {
                     let _ = fs::remove_dir_all(&d.folder);
@@ -835,18 +847,48 @@ impl Browser {
     }
 
     fn control(&mut self, action: &str, id: i64) {
-        let known = self.downloads.borrow().running.get(&id).map(|d| d.op.clone());
-        if let Some(op) = known {
+        let known = self
+            .downloads
+            .borrow()
+            .running
+            .get(&id)
+            .map(|d| (d.op.clone(), d.url.clone(), d.folder.clone()));
+        if let Some((op, url, folder)) = known {
+            if action == "resume" {
+                let ok = unsafe { op.Resume() }.is_ok();
+                if ok {
+                    if let Some(d) = self.downloads.borrow_mut().running.get_mut(&id) {
+                        d.paused = false;
+                        d.interrupted = false;
+                        d.resumed_at = Some(Instant::now());
+                        d.since = Instant::now();
+                    }
+                    return;
+                }
+                let _ = unsafe { op.Cancel() };
+                self.downloads.borrow_mut().running.remove(&id);
+                if !url.is_empty() {
+                    let _ = fs::remove_dir_all(&folder);
+                    self.to_start.push_back((id, url, folder));
+                } else {
+                    failed(id, "The download could not be resumed. Try again.");
+                }
+                self.drop_idle();
+                return;
+            }
             let _ = match action {
                 "pause" => unsafe { op.Pause() },
-                "resume" => unsafe { op.Resume() },
                 _ => unsafe { op.Cancel() },
             };
             let mut downloads = self.downloads.borrow_mut();
             if action == "cancel" {
                 downloads.running.remove(&id);
+                drop(downloads);
+                self.drop_idle();
             } else if let Some(d) = downloads.running.get_mut(&id) {
                 d.paused = action == "pause";
+                d.interrupted = false;
+                d.resumed_at = None;
                 d.since = Instant::now();
             }
             return;
@@ -855,6 +897,14 @@ impl Browser {
             self.pause_soon.insert(id);
         } else {
             self.pause_soon.remove(&id);
+        }
+        if action == "resume" {
+            let queued = self.to_start.iter().any(|(other, ..)| *other == id)
+                || self.downloads.borrow().starting.as_ref().is_some_and(|s| s.id == id);
+            if !queued {
+                failed(id, "The download could not be resumed. Try again.");
+            }
+            return;
         }
         if action == "cancel" {
             self.downloads.borrow_mut().site_again.retain(|a| a.id != id);
@@ -868,15 +918,21 @@ impl Browser {
     /// Reports how far each download is, and the ones that ended.
     fn check_downloads(&mut self) {
         let mut ended = Vec::new();
+        let mut resumable_failed = Vec::new();
         for (id, d) in &mut self.downloads.borrow_mut().running {
+            if d.interrupted {
+                continue;
+            }
             let (mut done, mut total) = (0, 0);
             let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
             let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+            let mut can_resume = BOOL::default();
             let mut read = || unsafe {
                 d.op.BytesReceived(&mut done)?;
                 d.op.TotalBytesToReceive(&mut total)?;
                 d.op.State(&mut state)?;
-                d.op.InterruptReason(&mut reason)
+                d.op.InterruptReason(&mut reason)?;
+                d.op.CanResume(&mut can_resume)
             };
             if read().is_err() {
                 // Usually a crash, whose own event is on the way and starts this again
@@ -886,8 +942,11 @@ impl Browser {
                 ended.push((*id, Err("The browser lost track of this download. Try again.")));
                 continue;
             }
+            if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+                d.resumed_at = None;
+            }
             if done != d.received {
-                (d.received, d.since) = (done, Instant::now());
+                (d.received, d.since, d.resumed_at) = (done, Instant::now(), None);
                 emit(json!({ "event": "progress", "id": id, "done": done, "total": total.max(0) }));
                 if let Some(pane) = self.mega.as_ref().filter(|_| d.role == Role::Mega && total > 0) {
                     pane.window.set_title(&format!("{}% of {}", done * 100 / total, d.name));
@@ -904,12 +963,32 @@ impl Browser {
                 ended.push((*id, keep_name(&saved, &d.folder.join(&d.name)).ok_or("The downloaded file is gone. Try again.")));
             } else if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
                 if reason != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
-                    ended.push((*id, Err("The download stopped before it finished. Try again.")));
+                    // Wait briefly right after `Resume()` so the pre-resume interrupted state can clear.
+                    if d.resumed_at.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+                        continue;
+                    }
+                    if can_resume.as_bool() && done > 0 {
+                        d.interrupted = true;
+                        d.resumed_at = None;
+                        resumable_failed.push((*id, "The download stopped before it finished. Try again to resume."));
+                    } else {
+                        ended.push((*id, Err("The download stopped before it finished. Try again.")));
+                    }
                 }
             } else if !d.paused && d.since.elapsed() > STALLED_AFTER {
-                let _ = unsafe { d.op.Cancel() };
-                ended.push((*id, Err("The download stopped receiving data. Try again.")));
+                if done > 0 && unsafe { d.op.Pause() }.is_ok() {
+                    d.interrupted = true;
+                    d.paused = true;
+                    d.resumed_at = None;
+                    resumable_failed.push((*id, "The download stopped receiving data. Try again to resume."));
+                } else {
+                    let _ = unsafe { d.op.Cancel() };
+                    ended.push((*id, Err("The download stopped receiving data. Try again.")));
+                }
             }
+        }
+        for (id, why) in resumable_failed {
+            emit(json!({ "event": "failed", "id": id, "text": why, "resumable": true }));
         }
         for (id, result) in ended {
             self.downloads.borrow_mut().running.remove(&id);
